@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>EC Recorder</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◉</span>
+      <div class="brand-text">
+        <h1>EC Recorder</h1>
+        <p>本地中间人代理 · 记录 Electron 客户端的 HTTP / HTTPS 请求</p>
+      </div>
+    </div>
+    <div class="status-group">
+      <div class="status-pill" id="statusPill">
+        <span class="dot"></span>
+        <span id="statusText">未启动</span>
+        <span class="status-meta" id="statusMeta"></span>
+      </div>
+      <label class="port-field">
+        端口
+        <input id="portInput" type="number" min="1024" max="65535" step="1" />
+      </label>
+      <button id="toggleBtn" class="btn primary">启动代理</button>
+      <button id="installCaBtn" class="btn">安装 CA 证书</button>
+      <button id="revealCaBtn" class="btn ghost" title="在文件管理器中打开 CA 目录">CA 目录</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 规则侧栏 -->
+    <aside class="sidebar">
+      <div class="panel">
+        <h2>捕获规则</h2>
+        <p class="hint">留空表示不限制；多值用逗号或换行分隔。</p>
+
+        <label class="field">
+          <span>只记录这些域名</span>
+          <textarea id="hostsInput" rows="2" placeholder="api.example.com&#10;*.example.com"></textarea>
+        </label>
+
+        <label class="field">
+          <span>URL 包含</span>
+          <textarea id="includeInput" rows="3" placeholder="/api/customer&#10;/visit"></textarea>
+        </label>
+
+        <label class="field">
+          <span>URL 排除</span>
+          <textarea id="excludeInput" rows="3" placeholder=".png&#10;.woff2"></textarea>
+        </label>
+
+        <div class="field">
+          <span>请求方法</span>
+          <div class="chips" id="methodChips"></div>
+        </div>
+
+        <div class="field row">
+          <label class="switch"><input type="checkbox" id="saveBodyInput" /><span>保存请求 / 响应 Body</span></label>
+          <label class="switch"><input type="checkbox" id="redactInput" /><span>对敏感字段脱敏</span></label>
+        </div>
+
+        <label class="field">
+          <span>单条 Body 最大字节</span>
+          <input id="maxBodyInput" type="number" min="1024" step="1024" />
+        </label>
+
+        <button id="saveRulesBtn" class="btn wide">保存规则</button>
+      </div>
+
+      <div class="panel">
+        <h2>敏感字段</h2>
+        <p class="hint">命中即掩码，不区分大小写。</p>
+        <textarea id="redactKeysInput" rows="6" placeholder="token&#10;mobile"></textarea>
+      </div>
+
+      <div class="panel hint-panel">
+        <h2>怎么接上目标客户端</h2>
+        <ol class="steps">
+          <li>点「安装 CA 证书」，在 UAC 弹窗中允许（装到 <b>受信任的根证书颁发机构</b>）。</li>
+          <li>让目标客户端走本代理：<br /><code>目标.exe --proxy-server=127.0.0.1:&lt;端口&gt; --disable-quic</code></li>
+          <li>若客户端走 Node 网络栈，再加环境变量：<br /><code>NODE_EXTRA_CA_CERTS=&lt;CA目录&gt;/ca.pem</code></li>
+        </ol>
+      </div>
+    </aside>
+
+    <!-- 抓包列表 -->
+    <section class="content">
+      <div class="toolbar">
+        <input id="searchInput" class="search" type="search" placeholder="搜索 URL / 主机 / 方法…" />
+        <select id="methodFilter" class="select"><option value="">全部方法</option></select>
+        <select id="statusFilter" class="select">
+          <option value="">全部状态</option>
+          <option value="2xx">2xx 成功</option>
+          <option value="3xx">3xx 重定向</option>
+          <option value="4xx">4xx 客户端错误</option>
+          <option value="5xx">5xx 服务端错误</option>
+          <option value="ERR">连接失败</option>
+        </select>
+        <span class="spacer"></span>
+        <span class="stats" id="statsText">0 条</span>
+        <button id="openOutBtn" class="btn ghost" title="打开 JSONL 归档目录">输出目录</button>
+        <button id="exportJsonlBtn" class="btn ghost">导出 JSONL</button>
+        <button id="exportHarBtn" class="btn ghost">导出 HAR</button>
+        <button id="clearBtn" class="btn danger">清空</button>
+      </div>
+
+      <div class="table-wrap">
+        <table id="flowTable">
+          <thead>
+            <tr>
+              <th class="col-time">时间</th>
+              <th class="col-method">方法</th>
+              <th class="col-status">状态</th>
+              <th class="col-host">主机</th>
+              <th class="col-path">路径</th>
+              <th class="col-size">大小</th>
+              <th class="col-time2">耗时</th>
+            </tr>
+          </thead>
+          <tbody id="flowBody">
+            <tr class="empty"><td colspan="7">还没有抓到的请求。启动代理后让目标客户端走代理即可。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 详情 -->
+    <aside class="detail" id="detailPanel">
+      <div class="detail-empty" id="detailEmpty">
+        <p>选中左侧任意一条请求查看详情</p>
+      </div>
+      <div class="detail-body" id="detailBody" hidden>
+        <div class="detail-head">
+          <div>
+            <span class="method-badge" id="dMethod">GET</span>
+            <span class="status-badge" id="dStatus">200</span>
+          </div>
+          <button id="detailCloseBtn" class="btn ghost small">关闭</button>
+        </div>
+        <div class="detail-url" id="dUrl"></div>
+        <div class="detail-meta" id="dMeta"></div>
+        <div class="tabs">
+          <button class="tab active" data-tab="overview">概览</button>
+          <button class="tab" data-tab="reqHeaders">请求头</button>
+          <button class="tab" data-tab="respHeaders">响应头</button>
+          <button class="tab" data-tab="reqBody">请求体</button>
+          <button class="tab" data-tab="respBody">响应体</button>
+        </div>
+        <div class="tab-panels">
+          <div class="panel-view active" data-view="overview" id="vOverview"></div>
+          <div class="panel-view" data-view="reqHeaders" id="vReqHeaders"></div>
+          <div class="panel-view" data-view="respHeaders" id="vRespHeaders"></div>
+          <div class="panel-view" data-view="reqBody" id="vReqBody"></div>
+          <div class="panel-view" data-view="respBody" id="vRespBody"></div>
+        </div>
+        <div class="detail-actions">
+          <button id="copyCurlBtn" class="btn small">复制 cURL</button>
+          <button id="copyUrlBtn" class="btn small">复制 URL</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+node_modules/
+captures/
+*.log
+.DS_Store
+
+# Go build output
+goapp/ec-recorder
+goapp/ec-recorder.exe
+
+# 打包产物（DMG / EXE / .app）
+goapp/build/
+out/
+
+# 本地抓包样本，可能含 Cookie / Token
+curls/
+

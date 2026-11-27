@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Httplog</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="34" height="34" role="img">
+          <defs>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#4f8cff" />
+              <stop offset="1" stop-color="#7b5cff" />
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="28" height="28" rx="8" fill="url(#logoGrad)" />
+          <rect x="8.5" y="9.5" width="15" height="3" rx="1.5" fill="#fff" opacity=".96" />
+          <rect x="8.5" y="14.5" width="12" height="3" rx="1.5" fill="#fff" opacity=".82" />
+          <rect x="8.5" y="19.5" width="13.5" height="3" rx="1.5" fill="#fff" opacity=".68" />
+        </svg>
+      </span>
+      <div class="brand-text">
+        <h1>Httplog</h1>
+      </div>
+    </div>
+    <div class="status-group">
+      <div class="status-pill" id="statusPill">
+        <span class="dot"></span>
+        <span id="statusText">未启动</span>
+        <span class="status-meta" id="statusMeta"></span>
+      </div>
+      <button id="toggleBtn" class="btn primary">启动代理</button>
+      <button id="settingsBtn" class="btn" title="监听、接管、证书与抓包规则">设置</button>
+    </div>
+  </header>
+
+  <main class="layout" id="layout">
+    <!-- 抓包列表 -->
+    <section class="content">
+      <div class="toolbar">
+        <input id="searchInput" class="search" type="search" placeholder="搜索 URL / 主机 / 方法…" />
+        <select id="methodFilter" class="select"><option value="">全部方法</option></select>
+        <select id="statusFilter" class="select">
+          <option value="">全部</option>
+          <option value="2xx">2xx</option>
+          <option value="3xx">3xx</option>
+          <option value="4xx">4xx</option>
+          <option value="5xx">5xx</option>
+          <option value="ERR">ERR</option>
+        </select>
+        <span class="spacer"></span>
+        <span class="stats" id="statsText">0 条</span>
+        <div class="menu-wrap">
+          <button id="exportBtn" class="btn ghost" aria-haspopup="true" aria-expanded="false">导出 ▾</button>
+          <div class="menu" id="exportMenu" hidden>
+            <button class="menu-item" id="exportJsonlBtn">导出 JSONL</button>
+            <button class="menu-item" id="exportHarBtn">导出 HAR</button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" id="openOutBtn">打开输出目录</button>
+          </div>
+        </div>
+        <button id="clearBtn" class="btn danger">清空</button>
+      </div>
+
+      <div class="table-wrap">
+        <table id="flowTable">
+          <thead>
+            <tr>
+              <th class="col-time">时间</th>
+              <th class="col-method">方法</th>
+              <th class="col-status">状态</th>
+              <th class="col-size">大小</th>
+              <th class="col-time2">耗时</th>
+              <th class="col-host">主机</th>
+              <th class="col-path">路径</th>
+            </tr>
+          </thead>
+          <tbody id="flowBody">
+            <tr class="empty"><td colspan="7">还没有抓到的请求。启动代理后让目标客户端走代理即可。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="list-footer">
+        <span id="pageInfo">—</span>
+        <span class="spacer"></span>
+        <button id="prevPageBtn" class="btn small ghost" disabled>上一页</button>
+        <button id="nextPageBtn" class="btn small ghost" disabled>下一页</button>
+      </div>
+    </section>
+
+    <!-- 详情（选中请求时展开） -->
+    <aside class="detail" id="detailPanel" hidden>
+      <div class="detail-body" id="detailBody">
+        <div class="detail-head">
+          <div>
+            <span class="method-badge" id="dMethod">GET</span>
+            <span class="status-badge" id="dStatus">200</span>
+          </div>
+          <button id="detailCloseBtn" class="btn ghost small" title="关闭详情 (Esc)">关闭</button>
+        </div>
+        <div class="detail-url" id="dUrl"></div>
+        <div class="detail-meta" id="dMeta"></div>
+        <div class="tabs">
+          <button class="tab active" data-tab="overview">概览</button>
+          <button class="tab" data-tab="reqHeaders">请求头</button>
+          <button class="tab" data-tab="respHeaders">响应头</button>
+          <button class="tab" data-tab="reqBody">请求体</button>
+          <button class="tab" data-tab="respBody">响应体</button>
+          <button class="tab" data-tab="wsMessages" id="wsTab" hidden>WS 消息</button>
+        </div>
+        <div class="tab-panels">
+          <div class="panel-view active" data-view="overview" id="vOverview"></div>
+          <div class="panel-view" data-view="reqHeaders" id="vReqHeaders"></div>
+          <div class="panel-view" data-view="respHeaders" id="vRespHeaders"></div>
+          <div class="panel-view" data-view="reqBody" id="vReqBody"></div>
+          <div class="panel-view" data-view="respBody" id="vRespBody"></div>
+          <div class="panel-view" data-view="wsMessages" id="vWsMessages"></div>
+        </div>
+        <div class="detail-actions">
+          <button id="copyCurlBtn" class="btn small">复制 cURL</button>
+          <button id="copyUrlBtn" class="btn small">复制 URL</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 设置页 -->
+  <section class="settings" id="settingsPage" hidden aria-label="设置">
+    <header class="settings-head">
+      <div>
+        <h2>设置</h2>
+        <p>监听地址、系统代理接管、证书、抓包规则与脱敏。开关类改动即时保存；端口 / 监听地址 / SOCKS / CA 页在下次启动代理时生效。</p>
+      </div>
+      <div class="settings-head-actions">
+        <button id="settingsCloseBtn" class="btn">关闭</button>
+      </div>
+    </header>
+
+    <div class="settings-body">
+      <section class="settings-card">
+        <h3>监听与接管</h3>
+        <p class="hint">默认只监听本机；让手机或其他电脑接入时再打开局域网监听。</p>
+
+        <label class="field port-field-block">
+          <span>代理端口</span>
+          <input id="portInput" type="number" min="1024" max="65535" step="1" />
+        </label>
+
+        <div class="field row">
+          <label class="switch"><input type="checkbox" id="lanInput" /><span>允许局域网设备连接（0.0.0.0）</span></label>
+          <label class="switch"><input type="checkbox" id="socksInput" /><span>启用 SOCKS5 入口</span></label>
+          <label class="switch"><input type="checkbox" id="caServerInput" /><span>提供 CA 下载页 / PAC</span></label>
+        </div>
+
+        <h4 class="sub-title">系统代理</h4>
+        <div class="field row">
+          <label class="switch"><input type="checkbox" id="sysProxyInput" /><span>接管系统代理（退出时自动恢复）</span></label>
+          <label class="switch"><input type="checkbox" id="sysProxyAutoInput" /><span>启动代理时自动接管系统代理</span></label>
+        </div>
+
+        <label class="field">
+          <span>CA 下载页</span>
+          <div class="link-row">
+            <code id="caUrlText">—</code>
+            <button id="openCaBtn" class="btn small ghost">打开</button>
+          </div>
+        </label>
+        <label class="field">
+          <span>PAC 地址</span>
+          <div class="link-row">
+            <code id="pacUrlText">—</code>
+            <button id="copyPacBtn" class="btn small ghost">复制</button>
+          </div>
+        </label>
+        <p class="hint" id="netHint">启动代理后，这里会显示手机等设备可用的接入地址。</p>
+
+        <h4 class="sub-title">运行方式</h4>
+        <div class="field row">
+          <label class="switch"><input type="checkbox" id="quitKeepInput" /><span>退出不结束进程（关闭窗口后在状态栏继续运行）</span></label>
+        </div>
+
+        <h4 class="sub-title">运行日志</h4>
+        <label class="field">
+          <span>日志目录</span>
+          <div class="link-row">
+            <code id="logDirText">—</code>
+            <button id="openLogsBtn" class="btn small ghost">打开日志文件夹</button>
+          </div>
+        </label>
+        <p class="hint">请求异常、代理启动失败和后台事件都会写入 <code>httplog.log</code>。日志仅用于出错分析：文件达到 1 MB 时自动删除并重新写入，最多占用约 1 MB。</p>
+
+        <h4 class="sub-title">调试</h4>
+        <div class="field row">
+          <button id="seedMockBtn" class="btn small ghost">生成 10 万条测试数据</button>
+        </div>
+        <p class="hint">只填充内存列表，用于验证十万级数据的列表性能；不会写入本地日志，也不影响正在进行的抓包。测试后用主界面「清空」移除。</p>
+      </section>
+
+      <section class="settings-card">
+        <h3>捕获规则</h3>
+        <p class="hint">留空表示不限制；多值用逗号或换行分隔。不匹配的流量仍会正常转发。</p>
+
+        <label class="field">
+          <span>只记录这些域名</span>
+          <textarea id="hostsInput" rows="2" placeholder="api.example.com&#10;*.example.com"></textarea>
+        </label>
+
+        <label class="field">
+          <span>URL 包含</span>
+          <textarea id="includeInput" rows="2" placeholder="/api/customer&#10;/visit"></textarea>
+        </label>
+
+        <label class="field">
+          <span>URL 排除</span>
+          <textarea id="excludeInput" rows="3" placeholder=".png&#10;.woff2"></textarea>
+        </label>
+
+        <div class="field">
+          <span>请求方法</span>
+          <div class="chips" id="methodChips"></div>
+        </div>
+
+        <div class="field row">
+          <label class="switch"><input type="checkbox" id="saveBodyInput" /><span>保存请求 / 响应 Body</span></label>
+          <label class="switch"><input type="checkbox" id="redactInput" /><span>对敏感字段脱敏</span></label>
+        </div>
+
+        <label class="field">
+          <span>单条 Body 最大字节</span>
+          <input id="maxBodyInput" type="number" min="1024" step="1024" />
+        </label>
+
+        <button id="saveRulesBtn" class="btn primary wide">保存规则</button>
+      </section>
+
+      <section class="settings-card">
+        <h3>敏感字段</h3>
+        <p class="hint">命中即掩码，不区分大小写。改动需点「保存规则」。</p>
+        <textarea id="redactKeysInput" rows="12" placeholder="token&#10;mobile"></textarea>
+      </section>
+
+      <section class="settings-card">
+        <h3>证书与接入</h3>
+        <p class="hint">HTTPS / WSS 需要目标程序信任本应用的根证书；装完请完全退出目标程序再重开。</p>
+
+        <label class="field">
+          <span>根证书路径</span>
+          <div class="link-row">
+            <code id="caPathText">—</code>
+            <button id="copyCaPathBtn" class="btn small ghost">复制</button>
+          </div>
+        </label>
+
+        <div class="btn-row">
+          <button id="installCaBtn" class="btn">安装 CA 证书</button>
+          <button id="revealCaBtn" class="btn ghost">打开 CA 目录</button>
+        </div>
+
+        <ol class="steps">
+          <li>装完 CA 后，让目标客户端走本代理：<br /><code>目标.exe --proxy-server=127.0.0.1:&lt;端口&gt; --disable-quic</code></li>
+          <li>若客户端走 Node 网络栈，再加环境变量：<br /><code>NODE_EXTRA_CA_CERTS=&lt;CA 路径&gt;</code></li>
+          <li>手机 / 其他电脑：打开上面的 CA 下载页装证书，再把代理指向本机。</li>
+        </ol>
+      </section>
+
+      <section class="settings-card wide">
+        <h3>日志上报</h3>
+        <p class="hint">达到时间间隔或大小阈值时上报一次（任一条件先到即触发）。服务器返回 <code>success</code> 后才删除本地日志，否则保留并重试。</p>
+
+        <div class="field row">
+          <label class="switch"><input type="checkbox" id="uploadEnabledInput" /><span>启用日志上报</span></label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>上报地址</span>
+            <input id="uploadUrlInput" type="text" spellcheck="false" placeholder="https://collector.example.com/api/logs" />
+          </label>
+          <label class="field">
+            <span>认证信息（写入 Authorization: Bearer …）</span>
+            <input id="uploadTokenInput" type="password" spellcheck="false" autocomplete="off" placeholder="只填 token 本身" />
+          </label>
+          <label class="field">
+            <span>每 N 分钟上报</span>
+            <input id="uploadIntervalInput" type="number" min="1" step="1" />
+          </label>
+          <label class="field">
+            <span>日志达到 N MB 上报</span>
+            <input id="uploadSizeInput" type="number" min="1" step="1" />
+          </label>
+        </div>
+
+        <p class="status-line" id="uploadStatusText">未启用</p>
+
+        <div class="btn-row">
+          <button id="saveUploadBtn" class="btn primary">保存上报设置</button>
+          <button id="uploadNowBtn" class="btn ghost">立即上报</button>
+        </div>
+      </section>
+
+      <section class="settings-card wide">
+        <h3>Webhook 推送</h3>
+        <p class="hint">每条命中的请求完成后，向 Hook 地址 POST 一次 JSON：<code>{curl, data, header}</code>。curl 为请求参数，data 为返回数据，header 为返回 Header。</p>
+
+        <div class="field row">
+          <label class="switch"><input type="checkbox" id="webhookEnabledInput" /><span>启用 Webhook 推送</span></label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Hook 地址</span>
+            <input id="webhookUrlInput" type="text" spellcheck="false" placeholder="https://hooks.example.com/ec-recorder" />
+          </label>
+          <label class="field">
+            <span>认证信息（可选，写入 Authorization: Bearer …）</span>
+            <input id="webhookTokenInput" type="password" spellcheck="false" autocomplete="off" placeholder="只填 token 本身" />
+          </label>
+        </div>
+
+        <p class="status-line" id="webhookStatusText">未启用 Webhook 推送。</p>
+
+        <div class="btn-row">
+          <button id="saveWebhookBtn" class="btn primary">保存 Webhook 设置</button>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

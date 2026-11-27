@@ -1,0 +1,21 @@
+{
+  "name": "ec-recorder",
+  "version": "0.1.0",
+  "description": "本地 MITM 抓包记录工具：可视化捕获 Electron 客户端的 HTTP/HTTPS 请求，规则过滤 + 脱敏 + 导出",
+  "main": "src/main/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "validate:ui": "node scripts/validate-ui.js",
+    "validate:electron": "node scripts/validate-electron.js"
+  },
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "http-mitm-proxy": "^1.1.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

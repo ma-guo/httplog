@@ -1,0 +1,312 @@
+// Package upload reports the JSONL archives to a remote collector. It runs on
+// a timer, also fires as soon as the local logs pass a size threshold, and
+// deletes the uploaded files only after the collector accepts them.
+package upload
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ma-guo/ec-recorder/internal/config"
+	"github.com/ma-guo/ec-recorder/internal/model"
+)
+
+const (
+	// tickInterval is how often the reporter checks the local logs. It is a
+	// poll interval, not the configured upload cadence.
+	tickInterval   = 15 * time.Second
+	requestTimeout = 60 * time.Second
+	userAgent      = "ec-recorder/0.2.0"
+)
+
+// Options wires the reporter to the capture store.
+type Options struct {
+	// Config returns the live configuration, so changes apply without a restart.
+	Config func() config.Config
+	// Snapshot flushes and closes the active archive, then lists every log file.
+	Snapshot func() ([]string, int64, error)
+	// Stats reports how many files and bytes are waiting.
+	Stats func() (int, int64)
+	// Remove deletes the files that were reported successfully.
+	Remove func([]string) error
+	// OnStatus is called whenever the reporting state changes.
+	OnStatus func(model.UploadStatus)
+}
+
+// Server is the log reporter.
+type Server struct {
+	opts   Options
+	client *http.Client
+
+	mu      sync.Mutex
+	last    model.UploadStatus
+	lastRun time.Time
+	started bool
+
+	reportMu sync.Mutex
+	kick     chan struct{}
+	stop     chan struct{}
+}
+
+// New creates a reporter. Call Start to begin the background loop.
+func New(opts Options) *Server {
+	return &Server{
+		opts:   opts,
+		client: &http.Client{Timeout: requestTimeout},
+		kick:   make(chan struct{}, 1),
+		stop:   make(chan struct{}),
+	}
+}
+
+// Start begins polling the archives.
+func (s *Server) Start() {
+	s.mu.Lock()
+	if s.started {
+		s.mu.Unlock()
+		return
+	}
+	s.started = true
+	s.lastRun = time.Now()
+	s.mu.Unlock()
+	go s.loop()
+}
+
+// Stop ends the background loop. Logs are left untouched.
+func (s *Server) Stop() {
+	s.mu.Lock()
+	if !s.started {
+		s.mu.Unlock()
+		return
+	}
+	s.started = false
+	close(s.stop)
+	s.mu.Unlock()
+}
+
+// Kick re-evaluates the conditions right away, for example after the settings
+// page saved a new endpoint.
+func (s *Server) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Server) loop() {
+	ticker := time.NewTicker(tickInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-s.kick:
+		case <-ticker.C:
+		}
+		s.maybeReport()
+	}
+}
+
+func (s *Server) maybeReport() {
+	cfg := s.opts.Config().Upload
+	if !cfg.Enabled || strings.TrimSpace(cfg.URL) == "" {
+		return
+	}
+	if s.opts.Stats == nil || s.opts.Snapshot == nil {
+		return
+	}
+	files, bytes := s.opts.Stats()
+	if files == 0 {
+		return
+	}
+	s.mu.Lock()
+	lastRun := s.lastRun
+	s.mu.Unlock()
+
+	interval := time.Duration(cfg.IntervalMinutes) * time.Minute
+	sizeLimit := int64(cfg.SizeMB) << 20
+	if time.Since(lastRun) < interval && bytes < sizeLimit {
+		return
+	}
+	s.report(cfg)
+}
+
+// report uploads the current archives and deletes them on success.
+func (s *Server) report(cfg config.Upload) model.UploadResult {
+	s.reportMu.Lock()
+	defer s.reportMu.Unlock()
+
+	s.mu.Lock()
+	s.lastRun = time.Now()
+	s.mu.Unlock()
+
+	files, bytes, err := s.opts.Snapshot()
+	if err != nil {
+		return s.finish(model.UploadResult{OK: false, Message: fmt.Sprintf("读取日志失败: %v", err)}, model.UploadStatus{})
+	}
+	if len(files) == 0 {
+		s.publish()
+		return model.UploadResult{OK: true, Message: "没有待上报的日志"}
+	}
+
+	if err := s.post(files, cfg); err != nil {
+		return s.finish(model.UploadResult{OK: false, Files: len(files), Bytes: bytes, Message: err.Error()},
+			model.UploadStatus{LastFiles: len(files), LastBytes: bytes})
+	}
+
+	removeErr := s.opts.Remove(files)
+	res := model.UploadResult{OK: true, Files: len(files), Bytes: bytes}
+	if removeErr != nil {
+		res.Message = fmt.Sprintf("已上报，但删除本地日志失败: %v", removeErr)
+	}
+	return s.finish(res, model.UploadStatus{LastFiles: len(files), LastBytes: bytes})
+}
+
+func (s *Server) finish(res model.UploadResult, st model.UploadStatus) model.UploadResult {
+	cfg := s.opts.Config().Upload
+	s.mu.Lock()
+	s.last = model.UploadStatus{
+		Enabled:   cfg.Enabled,
+		URL:       cfg.URL,
+		LastAt:    time.Now().UnixMilli(),
+		LastOK:    res.OK,
+		LastFiles: st.LastFiles,
+		LastBytes: st.LastBytes,
+		Message:   res.Message,
+	}
+	s.mu.Unlock()
+	s.publish()
+	return res
+}
+
+func (s *Server) publish() {
+	if s.opts.OnStatus == nil {
+		return
+	}
+	s.opts.OnStatus(s.Status())
+}
+
+// Status returns the current reporting snapshot plus what is still waiting.
+func (s *Server) Status() model.UploadStatus {
+	cfg := s.opts.Config().Upload
+	st := model.UploadStatus{Enabled: cfg.Enabled, URL: cfg.URL}
+	s.mu.Lock()
+	last := s.last
+	s.mu.Unlock()
+	if last.LastAt > 0 {
+		st.LastAt = last.LastAt
+		st.LastOK = last.LastOK
+		st.LastFiles = last.LastFiles
+		st.LastBytes = last.LastBytes
+		st.Message = last.Message
+	}
+	if s.opts.Stats != nil {
+		st.PendingFiles, st.PendingBytes = s.opts.Stats()
+	}
+	return st
+}
+
+// ReportNow uploads the archives immediately, ignoring the schedule.
+func (s *Server) ReportNow() model.UploadResult {
+	cfg := s.opts.Config().Upload
+	if strings.TrimSpace(cfg.URL) == "" {
+		return model.UploadResult{OK: false, Message: "请先填写上报地址"}
+	}
+	return s.report(cfg)
+}
+
+func (s *Server) post(files []string, cfg config.Upload) error {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, name := range files {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("读取 %s 失败: %w", filepath.Base(name), err)
+		}
+		part, err := mw.CreateFormFile("files", filepath.Base(name))
+		if err != nil {
+			return err
+		}
+		if _, err := part.Write(data); err != nil {
+			return err
+		}
+	}
+	if err := mw.Close(); err != nil {
+		return err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, cfg.URL, &buf)
+	if err != nil {
+		return fmt.Errorf("上报地址无效: %w", err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("User-Agent", userAgent)
+	if token := strings.TrimSpace(cfg.Token); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("上报请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if ok, reason := successResponse(resp.StatusCode, body); !ok {
+		return fmt.Errorf("上报未被确认（本地日志已保留）: %s", reason)
+	}
+	return nil
+}
+
+// successResponse reports whether the collector confirmed receipt. Local logs
+// are deleted only when the endpoint returns the literal "success" string,
+// either as the whole body or as the value of a JSON "success" field. Any
+// other response keeps the files so a rejected or lost upload cannot cause
+// data loss.
+//
+// Accepted:   success        {"success":"success"}
+// Rejected:   {"ok":true}    {"success":true}    {"code":200}    <html>…
+func successResponse(status int, body []byte) (bool, string) {
+	if status < 200 || status >= 300 {
+		return false, fmt.Sprintf("HTTP %d", status)
+	}
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" {
+		return false, "响应为空"
+	}
+	if isSuccessString(trimmed) {
+		return true, ""
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(body, &obj); err != nil {
+		return false, "响应未返回 success: " + snippet(trimmed)
+	}
+	v, ok := obj["success"]
+	if !ok {
+		return false, "响应缺少 success 字段"
+	}
+	s, ok := v.(string)
+	if ok && isSuccessString(s) {
+		return true, ""
+	}
+	return false, fmt.Sprintf("success=%v", v)
+}
+
+func isSuccessString(s string) bool {
+	s = strings.Trim(strings.TrimSpace(s), `"`)
+	return strings.EqualFold(s, "success")
+}
+
+func snippet(s string) string {
+	if len(s) > 160 {
+		return s[:160] + "…"
+	}
+	return s
+}
