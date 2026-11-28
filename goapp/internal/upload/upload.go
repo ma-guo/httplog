@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ma-guo/ec-recorder/internal/bearer"
 	"github.com/ma-guo/ec-recorder/internal/config"
 	"github.com/ma-guo/ec-recorder/internal/model"
 )
@@ -249,8 +250,8 @@ func (s *Server) post(files []string, cfg config.Upload) error {
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("User-Agent", userAgent)
-	if token := strings.TrimSpace(cfg.Token); token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if strings.TrimSpace(cfg.Token) != "" {
+		req.Header.Set("Authorization", bearer.Header(cfg.Token))
 	}
 
 	resp, err := s.client.Do(req)
@@ -274,6 +275,9 @@ func (s *Server) post(files []string, cfg config.Upload) error {
 // Accepted:   success        {"success":"success"}
 // Rejected:   {"ok":true}    {"success":true}    {"code":200}    <html>…
 func successResponse(status int, body []byte) (bool, string) {
+	if status == http.StatusRequestEntityTooLarge {
+		return false, "HTTP 413（请求体过大，检查反向代理 client_max_body_size）"
+	}
 	if status < 200 || status >= 300 {
 		return false, fmt.Sprintf("HTTP %d", status)
 	}

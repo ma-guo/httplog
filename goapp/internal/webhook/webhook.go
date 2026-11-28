@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ma-guo/ec-recorder/internal/bearer"
 	"github.com/ma-guo/ec-recorder/internal/config"
 	"github.com/ma-guo/ec-recorder/internal/model"
 )
@@ -173,8 +174,8 @@ func (s *Sender) build(cfg config.Webhook, rec model.Record) (*http.Request, err
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	req.Header.Set("User-Agent", userAgent)
-	if token := strings.TrimSpace(cfg.Token); token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if strings.TrimSpace(cfg.Token) != "" {
+		req.Header.Set("Authorization", bearer.Header(cfg.Token))
 	}
 	return req, nil
 }

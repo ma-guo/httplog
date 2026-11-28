@@ -219,6 +219,16 @@ func TestSuccessResponseAcceptsSuccessString(t *testing.T) {
 	}
 }
 
+func TestSuccessResponseExplains413(t *testing.T) {
+	good, reason := successResponse(http.StatusRequestEntityTooLarge, nil)
+	if good {
+		t.Fatal("413 不应被当作成功")
+	}
+	if !strings.Contains(reason, "client_max_body_size") {
+		t.Fatalf("413 提示应提到反向代理上限，实际: %s", reason)
+	}
+}
+
 func TestReportRequiresURL(t *testing.T) {
 	dir := t.TempDir()
 	st := store.New(dir, 10, nil)
