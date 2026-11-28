@@ -14,9 +14,17 @@ import (
 	"time"
 )
 
+// version is set at build time: -ldflags "-X main.version=v0.1.0".
+var version = "dev"
+
 func main() {
 	configPath := flag.String("config", "config.yaml", "YAML 配置文件路径")
+	showVersion := flag.Bool("version", false, "打印版本后退出")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 	cfg, err := loadConfig(*configPath)
@@ -57,7 +65,7 @@ func main() {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	logger.Printf("Httplog 上报服务监听 :%d，保存目录 %s（Bearer 认证已启用）", cfg.Port, cfg.SaveDir)
+	logger.Printf("Httplog 上报服务 %s 监听 :%d，保存目录 %s（Bearer 认证已启用）", version, cfg.Port, cfg.SaveDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Fatalf("监听失败: %v", err)
 	}

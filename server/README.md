@@ -24,6 +24,38 @@ go run . -config config.yaml
 openssl rand -hex 24
 ```
 
+## 构建与运行
+
+```bash
+make build       # 编译到 bin/httplog-server（当前平台）
+make run         # go run . -config config.yaml
+make test        # 单元测试
+make check       # go vet + go test
+```
+
+交叉编译 Linux（纯静态二进制，目标机不需要安装 Go、也不依赖 libc）：
+
+```bash
+make build-linux
+# dist/httplog-server-linux-amd64
+# dist/httplog-server-linux-arm64
+```
+
+版本号默认取 `git describe --tags --always --dirty`，也可以在命令行覆盖：
+
+```bash
+make build-linux VERSION=v0.1.0
+```
+
+把对应架构的二进制传到 Linux 服务器后直接运行：
+
+```bash
+chmod +x httplog-server-linux-amd64
+./httplog-server-linux-amd64 -config /etc/httplog/server.yaml
+```
+
+其他命令：`make test-race`、`make fmt`、`make tidy`、`make clean`。
+
 启动后把 Httplog 的「上报地址」填成 `http://<服务器>:9000/api/logs`，
 「认证信息」只填 token 本身（客户端会加 `Authorization: Bearer `）。
 

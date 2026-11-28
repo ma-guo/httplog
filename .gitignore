@@ -19,3 +19,5 @@ curls/
 server/config.yaml
 server/uploads/
 server/server
+server/bin/
+server/dist/
