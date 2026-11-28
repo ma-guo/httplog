@@ -22,9 +22,7 @@ func newUploadServer(t *testing.T) (*httptest.Server, string) {
 		dir:   dir,
 		log:   log.New(io.Discard, "", 0),
 	}
-	mux := http.NewServeMux()
-	mux.Handle("/", h)
-	ts := httptest.NewServer(mux)
+	ts := httptest.NewServer(newMux(h))
 	t.Cleanup(ts.Close)
 	return ts, dir
 }
@@ -61,7 +59,7 @@ func buildMultipart(t *testing.T, files []filePart, fields map[string]string) (*
 func post(t *testing.T, ts *httptest.Server, token string, files []filePart, fields map[string]string) (int, string) {
 	t.Helper()
 	body, ct := buildMultipart(t, files, fields)
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/logs", body)
+	req, err := http.NewRequest(http.MethodPost, ts.URL+uploadPath, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +207,7 @@ func TestUploadRejectsEmptyRequest(t *testing.T) {
 func TestUploadRejectsPlainBody(t *testing.T) {
 	ts, _ := newUploadServer(t)
 
-	req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/logs", strings.NewReader("not multipart"))
+	req, err := http.NewRequest(http.MethodPost, ts.URL+uploadPath, strings.NewReader("not multipart"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,5 +252,52 @@ func TestValidBearer(t *testing.T) {
 		if validBearer(h, "abc") {
 			t.Errorf("%q 不应通过", h)
 		}
+	}
+}
+
+func TestUnknownPathIsNotFound(t *testing.T) {
+	ts, _ := newUploadServer(t)
+
+	body, ct := buildMultipart(t, []filePart{{"log.jsonl", "x"}}, nil)
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/logs", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", ct)
+	req.Header.Set("Authorization", "Bearer test-token")
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("code=%d，期望 404（接口只在 %s 下）", resp.StatusCode, apiPrefix)
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	ts, _ := newUploadServer(t)
+
+	resp, err := ts.Client().Get(ts.URL + healthPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || string(raw) != "ok" {
+		t.Fatalf("GET %s: code=%d body=%q", healthPath, resp.StatusCode, raw)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, ts.URL+healthPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST %s: code=%d，期望 405", healthPath, resp2.StatusCode)
 	}
 }

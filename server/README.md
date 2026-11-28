@@ -56,7 +56,7 @@ chmod +x httplog-server-linux-amd64
 
 其他命令：`make test-race`、`make fmt`、`make tidy`、`make clean`。
 
-启动后把 Httplog 的「上报地址」填成 `http://<服务器>:9000/api/logs`，
+启动后把 Httplog 的「上报地址」填成 `http://<服务器>:9000/record/upload`，
 「认证信息」只填 token 本身（客户端会加 `Authorization: Bearer `）。
 
 ## 配置
@@ -78,7 +78,7 @@ saveDir: "./uploads"
 ## 接口
 
 ```
-POST /任意路径
+POST /record/upload
 Authorization: Bearer <token>
 Content-Type: multipart/form-data
 
@@ -86,7 +86,7 @@ files=@ec-2026-11-28.jsonl
 ```
 
 字段名建议用 `files`，但服务会接收所有带文件名的 part；不带文件名的普通
-表单字段会被忽略。路径不固定，客户端填 `/api/logs`、`/upload` 都可以。
+表单字段会被忽略。所有接口都固定在 `/record` 前缀下，其他路径返回 404。
 
 | 响应 | 含义 |
 |---|---|
@@ -95,9 +95,10 @@ files=@ec-2026-11-28.jsonl
 | `401` | 缺少 / 错误的 Bearer token，需检查客户端「认证信息」 |
 | `413` | 单次请求超过 1 GiB |
 | `415` | Content-Type 不是 `multipart/form-data` |
+| `404` | 路径不在 `/record` 下 |
 | `500` | 磁盘写入失败（本次请求已写入的文件会回滚删除） |
 
-`GET /healthz` 返回 `ok`，不需要认证，可用于探活。
+`GET /record/healthz` 返回 `ok`，不需要认证，可用于探活。
 
 ## 重名处理
 
