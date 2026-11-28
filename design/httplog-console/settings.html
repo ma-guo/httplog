@@ -283,6 +283,51 @@ signature</textarea>
       <button class="btn primary">保存上报设置</button>
       <button class="btn ghost">立即上报</button>
     </div>
+
+    <details class="format-note" open data-dc-id="upload-format">
+          <summary>上报数据说明与 POST 示例</summary>
+
+          <p>
+            每次上报是一个 <code>multipart/form-data</code> POST，字段名 <code>files</code>，
+            每份日志一个 part；文件按天生成，命名为 <code>ec-YYYY-MM-DD.jsonl</code>。
+            每行是一条抓包记录，与「导出 JSONL」格式相同。
+          </p>
+
+<pre>POST /api/logs HTTP/1.1
+Host: collector.example.com
+Content-Type: multipart/form-data; boundary=----httplog
+Authorization: Bearer &lt;token&gt;
+User-Agent: ec-recorder/0.2.0
+
+------httplog
+Content-Disposition: form-data; name="files"; filename="ec-2026-11-28.jsonl"
+Content-Type: application/octet-stream
+
+&lt;日志文件内容，见下方记录示例&gt;
+------httplog--</pre>
+
+          <p>
+            日志文件里每行是一条记录。为便于阅读，下面的示例做了换行，并省略了
+            <code>reqBody</code> / <code>respBody</code>（内容可能很长）：
+          </p>
+
+<pre>{"id": 100000, "ts": 1764298707000, "kind": "http",
+ "method": "GET", "url": "https://api.example.com/api/v1/resource/100000?page=1",
+ "host": "api.example.com", "path": "/api/v1/resource/100000?page=1",
+ "status": 200, "statusText": "OK", "httpVersion": "HTTP/2.0",
+ "durationMs": 20,
+ "reqHeaders": {"accept": "application/json"},
+ "respHeaders": {"content-type": "application/json"},
+ "reqContentType": "", "respContentType": "application/json",
+ "reqSize": 412, "respSize": 1229, "redacted": true}</pre>
+
+          <p>成功响应须为 2xx，且响应体是 <code>success</code> 或 <code>{"success":"success"}</code>：</p>
+<pre>HTTP/1.1 200 OK
+Content-Type: text/plain
+
+success</pre>
+          <p class="hint"><code>Authorization</code> 只在填写了认证信息时发送；其他响应视为未确认，本地日志会保留并在下个周期重试。</p>
+        </details>
   </section>
 
   <!-- Webhook -->
