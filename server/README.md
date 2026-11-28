@@ -100,6 +100,13 @@ files=@ec-2026-11-28.jsonl
 
 `GET /record/healthz` 返回 `ok`，不需要认证，可用于探活。
 
+认证失败会记一行日志，包含来源 IP、请求方法与路径、失败原因（缺少头 / 非
+Bearer 格式 / token 不匹配），但**不会记录 token 本身**：
+
+```
+2026/11/28 11:56:22 认证失败：Bearer token 不匹配 from 203.0.113.7:49443（POST /record/upload）
+```
+
 ## 重名处理
 
 保存时用 `O_CREATE|O_EXCL` 打开文件，同名则依次尝试数字后缀：
@@ -116,8 +123,26 @@ ec-2026-11-28-2.jsonl
 
 ## 部署提示
 
-- 服务本身不提供 TLS。放到公网时建议用 Nginx / Caddy 反向代理并启用 HTTPS，
-  同时把请求体上限调到 1 GiB 以上。
+- 服务本身不提供 TLS。放到公网时建议用 Nginx / Caddy 反向代理并启用 HTTPS。
+- **Nginx 默认 `client_max_body_size 1m`**，而客户端一次可能上报十几 MB，超限时
+  Nginx 会在请求到达本服务前直接返回 413（响应头里 `Server: nginx`）。至少调到
+  大于客户端「日志达到 N MB 上报」的值：
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name collector.example.com;
+    client_max_body_size 64m;   # 建议 64m~1g
+
+    location /record/ {
+        proxy_pass http://127.0.0.1:9000;
+        proxy_read_timeout 300s;
+        proxy_request_buffering off;   # 可选：大文件直接透传
+    }
+}
+```
+
+- 本服务自身的请求体上限是 1 GiB；超过这个值才会由服务返回 413。
 - 保存目录建议单独挂盘，并限制系统用户权限；日志里可能包含 Cookie、Token
   （取决于 Httplog 的脱敏设置），注意访问控制。
 - systemd 示例：

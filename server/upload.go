@@ -39,7 +39,10 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "只接受 POST", http.StatusMethodNotAllowed)
 		return
 	}
-	if !validBearer(r.Header.Get("Authorization"), h.token) {
+	if header := r.Header.Get("Authorization"); !validBearer(header, h.token) {
+		// Record the failure without ever writing the supplied credentials.
+		h.log.Printf("认证失败：%s from %s（%s %s）",
+			authFailureReason(header), r.RemoteAddr, r.Method, r.URL.Path)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="httplog"`)
 		http.Error(w, "未授权：Bearer token 不匹配", http.StatusUnauthorized)
 		return
@@ -137,6 +140,20 @@ func validBearer(header, token string) bool {
 	}
 	got := strings.TrimSpace(header[len(prefix):])
 	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+}
+
+// authFailureReason explains a rejected request for the log. It only looks at
+// the header shape, so the token itself is never written to disk.
+func authFailureReason(header string) string {
+	header = strings.TrimSpace(header)
+	switch {
+	case header == "":
+		return "缺少 Authorization 头"
+	case len(header) <= len("bearer ") || !strings.EqualFold(header[:len("bearer ")], "bearer "):
+		return "Authorization 不是 Bearer 格式"
+	default:
+		return "Bearer token 不匹配"
+	}
 }
 
 // safeFileName strips directories and control characters so a client can

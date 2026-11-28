@@ -16,15 +16,22 @@ import (
 
 func newUploadServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
+	ts, dir, _ := newUploadServerLogged(t)
+	return ts, dir
+}
+
+func newUploadServerLogged(t *testing.T) (*httptest.Server, string, *bytes.Buffer) {
+	t.Helper()
 	dir := t.TempDir()
+	var logs bytes.Buffer
 	h := &uploadHandler{
 		token: "test-token",
 		dir:   dir,
-		log:   log.New(io.Discard, "", 0),
+		log:   log.New(&logs, "", 0),
 	}
 	ts := httptest.NewServer(newMux(h))
 	t.Cleanup(ts.Close)
-	return ts, dir
+	return ts, dir, &logs
 }
 
 type filePart struct {
@@ -189,6 +196,40 @@ func TestUploadRequiresBearerToken(t *testing.T) {
 
 	if got := dirNames(t, dir); len(got) != 1 || got[0] != "log.jsonl" {
 		t.Fatalf("认证失败的上传不应落盘，目录 = %v", got)
+	}
+}
+
+func TestAuthFailureIsLogged(t *testing.T) {
+	ts, _, logs := newUploadServerLogged(t)
+
+	files := []filePart{{"log.jsonl", "x"}}
+	if code, _ := post(t, ts, "", files, nil); code != http.StatusUnauthorized {
+		t.Fatalf("缺少 token: code=%d", code)
+	}
+	if code, _ := post(t, ts, "wrong-token", files, nil); code != http.StatusUnauthorized {
+		t.Fatalf("错误 token: code=%d", code)
+	}
+	if code, _ := post(t, ts, "test-token", files, nil); code != http.StatusOK {
+		t.Fatalf("正确 token: code=%d", code)
+	}
+
+	out := logs.String()
+	if !strings.Contains(out, "认证失败：缺少 Authorization 头") {
+		t.Errorf("缺少 token 未写日志:\n%s", out)
+	}
+	if !strings.Contains(out, "认证失败：Bearer token 不匹配") {
+		t.Errorf("错误 token 未写日志:\n%s", out)
+	}
+	if got := strings.Count(out, "认证失败"); got != 2 {
+		t.Errorf("认证失败日志条数 = %d，期望 2:\n%s", got, out)
+	}
+	if !strings.Contains(out, uploadPath) {
+		t.Errorf("日志应包含请求路径 %s:\n%s", uploadPath, out)
+	}
+	for _, secret := range []string{"wrong-token", "test-token"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("日志泄露了 token %q:\n%s", secret, out)
+		}
 	}
 }
 
