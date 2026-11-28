@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Httplog · 列表（宽屏）</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="tweaks.css" />
+  <style>
+    .col-time { width: 76px; }
+    .col-method { width: 62px; }
+    .col-status { width: 62px; }
+    .col-size { width: 70px; }
+    .col-dur { width: 56px; }
+    .col-host { width: 142px; }
+    .col-path { width: auto; }
+  </style>
+</head>
+<body>
+<div class="screen">
+
+  <header class="topbar" data-dc-id="topbar">
+    <div class="brand" data-dc-id="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="none">
+          <rect x="2.4" y="3.4" width="11.2" height="2.1" rx="1.05" fill="#fff" opacity=".96" />
+          <rect x="2.4" y="6.95" width="8.6" height="2.1" rx="1.05" fill="#fff" opacity=".82" />
+          <rect x="2.4" y="10.5" width="9.9" height="2.1" rx="1.05" fill="#fff" opacity=".68" />
+        </svg>
+      </span>
+      <span class="brand-name">Httplog</span>
+      <span class="brand-ver">0.1.0</span>
+    </div>
+
+    <span class="grow"></span>
+
+    <div class="status-group">
+      <span class="pill on" data-dc-id="status-pill">
+        <span class="dot"></span>
+        运行中
+        <span class="addr">127.0.0.1:8899</span>
+      </span>
+      <button class="btn primary" data-dc-id="btn-toggle">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <rect x="3" y="3" width="8" height="8" rx="1.6" />
+        </svg>
+        停止代理
+      </button>
+      <button class="btn icon ghost" title="设置" data-dc-id="btn-settings">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+          <path d="M2.2 5.2h5.4M10.4 5.2h3.4M2.2 10.8h3.4M8.4 10.8h5.4" />
+          <circle cx="9" cy="5.2" r="1.5" />
+          <circle cx="7" cy="10.8" r="1.5" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="toolbar" data-dc-id="toolbar">
+    <label class="search" data-dc-id="search">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+        <circle cx="6.2" cy="6.2" r="4.2" />
+        <path d="M9.4 9.4 12 12" />
+      </svg>
+      <input type="search" placeholder="搜索 URL / 主机 / 方法" />
+    </label>
+
+    <span class="select" data-dc-id="filter-method">
+      <select><option>全部方法</option></select>
+    </span>
+    <span class="select" data-dc-id="filter-status">
+      <select><option>全部</option></select>
+    </span>
+
+    <span class="vsep"></span>
+    <span class="stats" data-dc-id="stats">100,000 条 · 117.7 MB</span>
+    <span class="grow"></span>
+
+    <button class="btn ghost" data-dc-id="btn-export">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 1.9v6.2M4.6 5.7 7 8.1l2.4-2.4M2.4 10.4v1.2c0 .3.2.5.5.5h8.2c.3 0 .5-.2.5-.5v-1.2" />
+      </svg>
+      导出
+    </button>
+    <button class="btn danger" data-dc-id="btn-clear">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+        <path d="M2.6 3.7h8.8M5.6 3.7V2.5h2.8v1.2M4 3.7l.5 7.1c0 .4.3.7.7.7h3.6c.4 0 .7-.3.7-.7l.5-7.1" />
+      </svg>
+      清空
+    </button>
+  </div>
+
+  <div class="workspace with-detail">
+
+    <section class="content" data-dc-id="list">
+      <div class="list-wrap">
+        <table class="flow">
+          <thead>
+            <tr>
+              <th class="col-time">时间</th>
+              <th class="col-method">方法</th>
+              <th class="col-status">状态</th>
+              <th class="col-size num">大小</th>
+              <th class="col-dur num">耗时</th>
+              <th class="col-host host">主机</th>
+              <th class="col-path">路径</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="sel" data-dc-id="flow-row-1">
+              <td class="mono time">00:18:27</td>
+              <td class="m GET">GET</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">1.2 KB</td>
+              <td class="mono dim num">20ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/resource/100000?page=1">/api/v1/resource/100000?page=1</td>
+            </tr>
+            <tr data-dc-id="flow-row-2">
+              <td class="mono time">00:18:26</td>
+              <td class="m POST">POST</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">3.4 KB</td>
+              <td class="mono dim num">37ms</td>
+              <td class="mono host">login.example.com</td>
+              <td class="mono path" title="https://login.example.com/api/auth/session">/api/auth/session</td>
+            </tr>
+            <tr data-dc-id="flow-row-3">
+              <td class="mono time">00:18:25</td>
+              <td class="m PUT">PUT</td>
+              <td class="st s4"><i class="dot"></i>404</td>
+              <td class="mono dim num">812 B</td>
+              <td class="mono dim num">54ms</td>
+              <td class="mono host">cdn.example.com</td>
+              <td class="mono path" title="https://cdn.example.com/assets/v3/bundle.js.map">/assets/v3/bundle.js.map</td>
+            </tr>
+            <tr data-dc-id="flow-row-4">
+              <td class="mono time">00:18:24</td>
+              <td class="m GET">GET</td>
+              <td class="st s5"><i class="dot"></i>500</td>
+              <td class="mono dim num">2.1 KB</td>
+              <td class="mono dim num">71ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/orders?status=failed">/api/v1/orders?status=failed</td>
+            </tr>
+            <tr data-dc-id="flow-row-5">
+              <td class="mono time">00:18:23</td>
+              <td class="m POST">POST</td>
+              <td class="st s3"><i class="dot"></i>301</td>
+              <td class="mono dim num">512 B</td>
+              <td class="mono dim num">88ms</td>
+              <td class="mono host">auth.example.com</td>
+              <td class="mono path" title="https://auth.example.com/oauth/token">/oauth/token</td>
+            </tr>
+            <tr data-dc-id="flow-row-6">
+              <td class="mono time">00:18:22</td>
+              <td class="m GET">GET</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">8.7 KB</td>
+              <td class="mono dim num">12ms</td>
+              <td class="mono host">cdn.example.com</td>
+              <td class="mono path" title="https://cdn.example.com/static/img/logo@2x.png">/static/img/logo@2x.png</td>
+            </tr>
+            <tr data-dc-id="flow-row-7">
+              <td class="mono time">00:18:21</td>
+              <td class="m GET">GET</td>
+              <td class="st err"><i class="dot"></i>ERR</td>
+              <td class="mono dim num">0 B</td>
+              <td class="mono dim num">5.0s</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/stream/events">/api/v1/stream/events</td>
+            </tr>
+            <tr data-dc-id="flow-row-8">
+              <td class="mono time">00:18:20</td>
+              <td class="m DELETE">DELETE</td>
+              <td class="st s2"><i class="dot"></i>204</td>
+              <td class="mono dim num">0 B</td>
+              <td class="mono dim num">33ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/cart/items/88213">/api/v1/cart/items/88213</td>
+            </tr>
+            <tr data-dc-id="flow-row-9">
+              <td class="mono time">00:18:19</td>
+              <td class="m PATCH">PATCH</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">1.9 KB</td>
+              <td class="mono dim num">46ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/users/22951589">/api/v1/users/22951589</td>
+            </tr>
+            <tr data-dc-id="flow-row-10">
+              <td class="mono time">00:18:18</td>
+              <td class="m GET">GET</td>
+              <td class="st s3"><i class="dot"></i>304</td>
+              <td class="mono dim num">0 B</td>
+              <td class="mono dim num">8ms</td>
+              <td class="mono host">cdn.example.com</td>
+              <td class="mono path" title="https://cdn.example.com/static/app.css">/static/app.css</td>
+            </tr>
+            <tr data-dc-id="flow-row-11">
+              <td class="mono time">00:18:17</td>
+              <td class="m GET">GET</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">14.2 KB</td>
+              <td class="mono dim num">63ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/crm/search/complex">/api/v1/crm/search/complex</td>
+            </tr>
+            <tr data-dc-id="flow-row-12">
+              <td class="mono time">00:18:16</td>
+              <td class="m WS">WS</td>
+              <td class="st s1"><i class="dot"></i>101</td>
+              <td class="mono dim num">—</td>
+              <td class="mono dim num">—</td>
+              <td class="mono host">ws.example.com</td>
+              <td class="mono path" title="wss://ws.example.com/socket.io/?EIO=4">/socket.io/?EIO=4</td>
+            </tr>
+            <tr data-dc-id="flow-row-13">
+              <td class="mono time">00:18:15</td>
+              <td class="m GET">GET</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">964 B</td>
+              <td class="mono dim num">27ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/config">/api/v1/config</td>
+            </tr>
+            <tr data-dc-id="flow-row-14">
+              <td class="mono time">00:18:14</td>
+              <td class="m POST">POST</td>
+              <td class="st s4"><i class="dot"></i>422</td>
+              <td class="mono dim num">640 B</td>
+              <td class="mono dim num">41ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/leads">/api/v1/leads</td>
+            </tr>
+            <tr data-dc-id="flow-row-15">
+              <td class="mono time">00:18:13</td>
+              <td class="m GET">GET</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">4.3 KB</td>
+              <td class="mono dim num">19ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/visits?from=2026-11-01">/api/v1/visits?from=2026-11-01</td>
+            </tr>
+            <tr data-dc-id="flow-row-16">
+              <td class="mono time">00:18:12</td>
+              <td class="m GET">GET</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">1.1 KB</td>
+              <td class="mono dim num">15ms</td>
+              <td class="mono host">cdn.example.com</td>
+              <td class="mono path" title="https://cdn.example.com/static/fonts/inter.woff2">/static/fonts/inter.woff2</td>
+            </tr>
+            <tr data-dc-id="flow-row-17">
+              <td class="mono time">00:18:11</td>
+              <td class="m GET">GET</td>
+              <td class="st s4"><i class="dot"></i>403</td>
+              <td class="mono dim num">320 B</td>
+              <td class="mono dim num">22ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/admin/export">/api/v1/admin/export</td>
+            </tr>
+            <tr data-dc-id="flow-row-18">
+              <td class="mono time">00:18:10</td>
+              <td class="m GET">GET</td>
+              <td class="st s2"><i class="dot"></i>200</td>
+              <td class="mono dim num">2.8 KB</td>
+              <td class="mono dim num">35ms</td>
+              <td class="mono host">api.example.com</td>
+              <td class="mono path" title="https://api.example.com/api/v1/dashboard/summary">/api/v1/dashboard/summary</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <footer class="foot" data-dc-id="list-footer">
+        <span>第 <b>1</b> / 500 页</span>
+        <span class="faint">·</span>
+        <span>1–200 / 共 <b>100,000</b> 条</span>
+        <span class="grow"></span>
+        <span class="select">
+          <select><option>200 / 页</option></select>
+        </span>
+        <span class="pager" data-dc-id="pager">
+          <button disabled aria-label="上一页">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 2.6 4 6l3.4 3.4" /></svg>
+          </button>
+          <button aria-label="下一页">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 2.6 8 6l-3.4 3.4" /></svg>
+          </button>
+        </span>
+      </footer>
+    </section>
+
+    <aside class="detail" data-dc-id="detail">
+      <div class="d-head" data-dc-id="detail-head">
+        <span class="badge m GET">GET</span>
+        <span class="badge" style="color: var(--green)">200</span>
+        <span class="dur">20ms</span>
+        <button class="btn icon ghost sm" title="关闭详情" data-dc-id="detail-close">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>
+        </button>
+      </div>
+
+      <div class="d-url" data-dc-id="detail-url">
+        <span class="u">https://api.example.com/api/v1/resource/100000?page=1</span>
+        <button class="btn icon ghost sm" title="复制 URL">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="5" width="6.4" height="6.4" rx="1.4" />
+            <path d="M9 5V3.6c0-.6-.5-1-1-1H3.6c-.6 0-1 .5-1 1V9c0 .6.5 1 1 1H5" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="d-meta" data-dc-id="detail-meta">
+        <span>2026-11-28 00:18:27</span>
+        <span class="faint">·</span>
+        <span>HTTP/2</span>
+        <span class="faint">·</span>
+        <span class="tag ok">已脱敏</span>
+      </div>
+
+      <div class="tabs" data-dc-id="detail-tabs">
+        <button class="tab active">概览</button>
+        <button class="tab">请求头</button>
+        <button class="tab">响应头</button>
+        <button class="tab">请求体</button>
+        <button class="tab">响应体</button>
+      </div>
+
+      <div class="panels" data-dc-id="detail-overview">
+        <div class="sect">基本信息</div>
+        <dl class="kv">
+          <dt>主机</dt><dd>api.example.com</dd>
+          <dt>路径</dt><dd class="wrap">/api/v1/resource/100000?page=1</dd>
+          <dt>请求类型</dt><dd>application/json</dd>
+          <dt>响应类型</dt><dd>application/json; charset=utf-8</dd>
+          <dt>时间</dt><dd>2026-11-28 00:18:27</dd>
+        </dl>
+
+        <div class="sect">流量</div>
+        <div class="traffic" data-dc-id="detail-traffic">
+          <div class="row"><span>请求</span><b>412 B</b></div>
+          <div class="bar"><i class="req" style="width: 25%"></i><i class="resp" style="width: 75%"></i></div>
+          <div class="row"><span>响应</span><b>1.2 KB</b></div>
+        </div>
+
+        <div class="sect">结果</div>
+        <dl class="kv">
+          <dt>状态</dt><dd>200 OK</dd>
+          <dt>耗时</dt><dd>20ms</dd>
+        </dl>
+      </div>
+
+      <div class="d-actions" data-dc-id="detail-actions">
+        <button class="btn">复制 cURL</button>
+        <button class="btn">复制 URL</button>
+      </div>
+    </aside>
+
+  </div>
+</div>
+</body>
+</html>

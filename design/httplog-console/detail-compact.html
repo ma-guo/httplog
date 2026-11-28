@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Httplog · 详情（600×400）</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="tweaks.css" />
+  <style>
+    .sheet-bar {
+      display: flex; align-items: center; gap: 6px;
+      height: 38px; padding: 0 10px; flex: 0 0 auto;
+      border-bottom: 1px solid var(--line-soft);
+    }
+    .sheet-bar .title { font-size: 12px; font-weight: 600; color: var(--fg-dim); }
+    .detail.sheet { border-left: none; height: 100%; }
+    .detail.sheet .d-url .u { -webkit-line-clamp: 1; }
+    .detail.sheet .panels { padding: 8px 12px; }
+    .detail.sheet .kv { gap: 6px 10px; }
+    .size-strip {
+      display: flex; align-items: center; gap: 8px;
+      padding: 0 12px 9px; flex: 0 0 auto;
+      font-family: var(--mono); font-size: 10px; color: var(--fg-faint);
+    }
+    .size-strip .sbar {
+      flex: 1; height: 3px; border-radius: 999px;
+      background: var(--bg-3); overflow: hidden; display: flex;
+    }
+    .size-strip .sbar i { display: block; height: 100%; }
+    .size-strip .req { width: 25%; background: var(--violet); }
+    .size-strip .resp { flex: 1; background: var(--accent); }
+    .detail.sheet .d-actions { padding: 8px 12px 10px; }
+  </style>
+</head>
+<body class="compact">
+<div class="screen">
+
+  <header class="topbar" data-dc-id="topbar">
+    <div class="brand" data-dc-id="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="none">
+          <rect x="2.4" y="3.4" width="11.2" height="2.1" rx="1.05" fill="#fff" opacity=".96" />
+          <rect x="2.4" y="6.95" width="8.6" height="2.1" rx="1.05" fill="#fff" opacity=".82" />
+          <rect x="2.4" y="10.5" width="9.9" height="2.1" rx="1.05" fill="#fff" opacity=".68" />
+        </svg>
+      </span>
+      <span class="brand-name">Httplog</span>
+    </div>
+    <span class="grow"></span>
+    <div class="status-group">
+      <span class="pill on" data-dc-id="status-pill">
+        <span class="dot"></span>
+        运行中
+        <span class="addr">8899</span>
+      </span>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="detail sheet" data-dc-id="detail">
+
+      <div class="sheet-bar" data-dc-id="detail-back">
+        <button class="btn icon ghost sm" title="返回列表">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8.6 3.4 5 7l3.6 3.6" />
+          </svg>
+        </button>
+        <span class="title">请求详情</span>
+        <span class="grow"></span>
+        <button class="btn icon ghost sm" title="关闭">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" /></svg>
+        </button>
+      </div>
+
+      <div class="d-head" data-dc-id="detail-head">
+        <span class="badge m GET">GET</span>
+        <span class="badge" style="color: var(--green)">200</span>
+        <span class="dur">20ms · 1.2 KB</span>
+      </div>
+
+      <div class="d-url" data-dc-id="detail-url">
+        <span class="u">https://api.example.com/api/v1/resource/100000?page=1</span>
+      </div>
+
+      <div class="d-meta" data-dc-id="detail-meta">
+        <span>2026-11-28 00:18:27</span>
+        <span class="faint">·</span>
+        <span>HTTP/2</span>
+        <span class="faint">·</span>
+        <span class="tag ok">已脱敏</span>
+      </div>
+
+      <div class="size-strip" data-dc-id="detail-traffic">
+        <span>请求 412 B</span>
+        <span class="sbar"><i class="req"></i><i class="resp"></i></span>
+        <span>响应 1.2 KB</span>
+      </div>
+
+      <div class="tabs" data-dc-id="detail-tabs">
+        <button class="tab active">概览</button>
+        <button class="tab">请求头</button>
+        <button class="tab">响应头</button>
+        <button class="tab">请求体</button>
+        <button class="tab">响应体</button>
+      </div>
+
+      <div class="panels" data-dc-id="detail-overview">
+        <div class="sect">基本信息</div>
+        <dl class="kv">
+          <dt>主机</dt><dd>api.example.com</dd>
+          <dt>路径</dt><dd class="wrap">/api/v1/resource/100000?page=1</dd>
+          <dt>请求类型</dt><dd>application/json</dd>
+          <dt>响应类型</dt><dd>application/json</dd>
+        </dl>
+      </div>
+
+      <div class="d-actions" data-dc-id="detail-actions">
+        <button class="btn">复制 cURL</button>
+        <button class="btn">复制 URL</button>
+      </div>
+
+    </aside>
+  </div>
+</div>
+</body>
+</html>

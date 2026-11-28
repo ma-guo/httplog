@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "title": "Httplog 界面优化",
+  "kind": "prototype",
+  "description": "对 Httplog 首页与设置页做视觉与信息层级优化：更克制的深色配色、统一 8px 圆角与 30px 控件高度、状态色点 + 数字的状态列、把变长的路径列放在最后并在宽屏用 396px 详情面板、600×400 默认窗口下详情改为整页下钻以免挤压列表。右侧 Tweaks 可实时调整主色、圆角、行高、表格字号、详情宽度与主机列显隐。",
+  "artboards": [
+    {
+      "id": "list-desktop",
+      "title": "列表 · 宽屏（含详情）",
+      "file": "list-desktop.html",
+      "width": 1180,
+      "height": 760,
+      "group": "list"
+    },
+    {
+      "id": "list-compact",
+      "title": "列表 · 默认 600×400",
+      "file": "list-compact.html",
+      "width": 600,
+      "height": 400,
+      "group": "list"
+    },
+    {
+      "id": "detail-compact",
+      "title": "详情 · 600×400 下钻页",
+      "file": "detail-compact.html",
+      "width": 600,
+      "height": 400
+    },
+    {
+      "id": "settings",
+      "title": "设置",
+      "file": "settings.html",
+      "width": 1180
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "主色",
+      "type": "color",
+      "var": "--accent",
+      "default": "#5b8cff"
+    },
+    {
+      "id": "radius",
+      "label": "圆角",
+      "type": "range",
+      "var": "--radius",
+      "min": 4,
+      "max": 14,
+      "step": 1,
+      "unit": "px",
+      "default": 8
+    },
+    {
+      "id": "row-h",
+      "label": "列表行高",
+      "type": "range",
+      "var": "--row-h",
+      "min": 28,
+      "max": 40,
+      "step": 2,
+      "unit": "px",
+      "default": 32
+    },
+    {
+      "id": "table-font",
+      "label": "列表字号",
+      "type": "range",
+      "var": "--table-font",
+      "min": 11,
+      "max": 14,
+      "step": 0.5,
+      "unit": "px",
+      "default": 12
+    },
+    {
+      "id": "panel-w",
+      "label": "详情宽度",
+      "type": "range",
+      "var": "--panel-w",
+      "min": 340,
+      "max": 460,
+      "step": 8,
+      "unit": "px",
+      "default": 396
+    },
+    {
+      "id": "show-host",
+      "label": "显示主机列",
+      "type": "toggle",
+      "var": "--host-display",
+      "on": "table-cell",
+      "off": "none",
+      "default": true
+    }
+  ]
+}

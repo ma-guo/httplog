@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Httplog · 设置</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="tweaks.css" />
+</head>
+<body class="auto">
+
+<header class="settings-head" data-dc-id="settings-head">
+  <span class="gear">
+    <svg viewBox="0 0 16 16" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+      <path d="M2.2 5.2h5.4M10.4 5.2h3.4M2.2 10.8h3.4M8.4 10.8h5.4" />
+      <circle cx="9" cy="5.2" r="1.5" />
+      <circle cx="7" cy="10.8" r="1.5" />
+    </svg>
+  </span>
+  <div>
+    <h2>设置</h2>
+    <p>监听地址、证书、抓包规则与上报。开关类改动即时保存；端口 / 监听地址 / SOCKS / CA 页在下次启动代理时生效。</p>
+  </div>
+  <div class="actions">
+    <span class="save-state"><i></i>改动即时保存</span>
+    <button class="btn" data-dc-id="btn-settings-close">关闭</button>
+  </div>
+</header>
+
+<main class="settings-body">
+
+  <!-- 监听与接管 -->
+  <section class="card" data-dc-id="card-listen">
+    <div class="card-head">
+      <span class="ico">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 1.8 11.6 3.6v3.3c0 2.6-1.9 4.5-4.6 5.3-2.7-.8-4.6-2.7-4.6-5.3V3.6L7 1.8Z" />
+        </svg>
+      </span>
+      <h3>监听与接管</h3>
+    </div>
+    <p class="hint">默认只监听本机；让手机或其他电脑接入时再打开局域网监听。</p>
+
+    <label class="field" data-dc-id="field-port">
+      <span class="lbl">代理端口</span>
+      <input class="input mono" style="width: 140px" value="8899" />
+    </label>
+
+    <div class="switch" data-dc-id="switch-lan">
+      <span class="txt"><b>允许局域网设备连接</b><small>监听 0.0.0.0，手机与其他电脑可接入</small></span>
+      <span class="toggle"></span>
+    </div>
+    <div class="switch" data-dc-id="switch-socks">
+      <span class="txt"><b>启用 SOCKS5 入口</b><small>同一端口同时接受 HTTP 与 SOCKS5</small></span>
+      <span class="toggle"></span>
+    </div>
+    <div class="switch" data-dc-id="switch-ca-page">
+      <span class="txt"><b>提供 CA 下载页 / PAC</b><small>手机安装根证书、系统代理自动配置用</small></span>
+      <span class="toggle on"></span>
+    </div>
+
+    <div class="sub-title">系统代理</div>
+    <div class="switch" data-dc-id="switch-sysproxy">
+      <span class="txt"><b>接管系统代理</b><small>退出时自动恢复原设置</small></span>
+      <span class="toggle on"></span>
+    </div>
+    <div class="switch" data-dc-id="switch-sysproxy-auto">
+      <span class="txt"><b>启动代理时自动接管</b><small>无需每次手动打开系统代理</small></span>
+      <span class="toggle on"></span>
+    </div>
+
+    <label class="field" style="margin-top: 12px">
+      <span class="lbl">CA 下载页</span>
+      <div class="link-row">
+        <code>http://127.0.0.1:8898</code>
+        <button class="btn sm ghost">打开</button>
+      </div>
+    </label>
+    <label class="field" style="margin-bottom: 0">
+      <span class="lbl">PAC 地址</span>
+      <div class="link-row">
+        <code>http://127.0.0.1:8898/proxy.pac</code>
+        <button class="btn sm ghost">复制</button>
+      </div>
+    </label>
+  </section>
+
+  <!-- 捕获规则 -->
+  <section class="card" data-dc-id="card-rules">
+    <div class="card-head">
+      <span class="ico">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1.9 2.4h10.2L8.6 7v4.2L5.4 12V7L1.9 2.4Z" />
+        </svg>
+      </span>
+      <h3>捕获规则</h3>
+    </div>
+    <p class="hint">留空表示不限制；多值用逗号或换行分隔。不匹配的流量仍会正常转发。</p>
+
+    <label class="field" data-dc-id="field-hosts">
+      <span class="lbl">只记录这些域名</span>
+      <textarea rows="2">api.example.com
+*.example.com</textarea>
+    </label>
+
+    <label class="field">
+      <span class="lbl">URL 包含</span>
+      <textarea rows="2">/api/
+/visit</textarea>
+    </label>
+
+    <label class="field">
+      <span class="lbl">URL 排除</span>
+      <textarea rows="3">.png
+.woff2
+.map</textarea>
+    </label>
+
+    <div class="field">
+      <span class="lbl">请求方法</span>
+      <div class="chips" data-dc-id="method-chips">
+        <span class="chip on">GET</span>
+        <span class="chip on">POST</span>
+        <span class="chip">PUT</span>
+        <span class="chip">PATCH</span>
+        <span class="chip">DELETE</span>
+        <span class="chip">WS</span>
+      </div>
+    </div>
+
+    <div class="switch" data-dc-id="switch-save-body">
+      <span class="txt"><b>保存请求 / 响应 Body</b><small>关闭后只记录 Header 与大小</small></span>
+      <span class="toggle on"></span>
+    </div>
+    <div class="switch" data-dc-id="switch-redact">
+      <span class="txt"><b>对敏感字段脱敏</b><small>命中「敏感字段」列表的值替换为掩码</small></span>
+      <span class="toggle on"></span>
+    </div>
+
+    <label class="field" style="margin-top: 10px">
+      <span class="lbl">单条 Body 最大字节</span>
+      <input class="input mono" style="width: 160px" value="262144" />
+    </label>
+
+    <button class="btn primary" style="width: 100%" data-dc-id="btn-save-rules">保存规则</button>
+  </section>
+
+  <!-- 运行方式与日志 -->
+  <section class="card" data-dc-id="card-runtime">
+    <div class="card-head">
+      <span class="ico">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1.8 7h2.4l1.4-3.6L7.8 10l1.5-3h2.9" />
+        </svg>
+      </span>
+      <h3>运行方式</h3>
+    </div>
+
+    <div class="switch" data-dc-id="switch-quit">
+      <span class="txt"><b>退出不结束进程</b><small>关闭窗口后仍在状态栏常驻抓包</small></span>
+      <span class="toggle on"></span>
+    </div>
+
+    <div class="sub-title">运行日志</div>
+    <label class="field">
+      <span class="lbl">日志目录</span>
+      <div class="link-row">
+        <code>~/Library/Application Support/ec-recorder/logs</code>
+        <button class="btn sm ghost" data-dc-id="btn-open-logs">打开</button>
+      </div>
+    </label>
+    <p class="hint" style="margin-bottom: 6px">请求异常与后台事件写入 <code style="font-family: var(--mono); font-size: 10.5px">httplog.log</code>；达到 1 MB 自动删除重写，仅用于出错分析。</p>
+
+    <div class="sub-title">调试</div>
+    <div style="display: flex; align-items: center; gap: 10px">
+      <button class="btn sm ghost" data-dc-id="btn-seed">生成 10 万条测试数据</button>
+      <span class="hint" style="margin: 0">只填充内存，不写日志</span>
+    </div>
+  </section>
+
+  <!-- 敏感字段 -->
+  <section class="card" data-dc-id="card-redact">
+    <div class="card-head">
+      <span class="ico">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="4.4" cy="7" r="2.1" />
+          <path d="M6.5 7h5.6M10.2 7v1.6M8.4 7v1.2" />
+        </svg>
+      </span>
+      <h3>敏感字段</h3>
+    </div>
+    <p class="hint">命中即掩码，不区分大小写。改动需点「保存规则」。</p>
+
+    <label class="field" style="margin-bottom: 8px">
+      <textarea rows="12" data-dc-id="field-redact-keys">token
+access_token
+refresh_token
+authorization
+cookie
+password
+secret
+mobile
+id_card
+session_id
+csrf
+signature</textarea>
+    </label>
+    <p class="hint" style="margin: 0">共 12 个字段 · 已在 3 条请求中命中并脱敏</p>
+  </section>
+
+  <!-- 证书与接入 -->
+  <section class="card" data-dc-id="card-cert">
+    <div class="card-head">
+      <span class="ico">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="1.9" y="3.2" width="10.2" height="7.6" rx="1.4" />
+          <path d="M4.4 6.2h5.2M4.4 8.2h3" />
+        </svg>
+      </span>
+      <h3>证书与接入</h3>
+    </div>
+    <p class="hint">HTTPS / WSS 需要目标程序信任本应用的根证书；装完请完全退出目标程序再重开。</p>
+
+    <label class="field">
+      <span class="lbl">根证书路径</span>
+      <div class="link-row">
+        <code>~/.ec-recorder/ca/ec-recorder-ca.pem</code>
+        <button class="btn sm ghost">复制</button>
+      </div>
+    </label>
+
+    <div class="btn-row">
+      <button class="btn" data-dc-id="btn-install-ca">安装 CA 证书</button>
+      <button class="btn ghost">打开 CA 目录</button>
+    </div>
+
+    <ol class="steps">
+      <li>让目标客户端走本代理：<br /><code>target.exe --proxy-server=127.0.0.1:8899 --disable-quic</code></li>
+      <li>若客户端走 Node 网络栈，再加：<br /><code>NODE_EXTRA_CA_CERTS=&lt;CA 路径&gt;</code></li>
+      <li>手机 / 其他电脑：打开 CA 下载页装证书，再把代理指向本机。</li>
+    </ol>
+  </section>
+
+  <!-- 日志上报 -->
+  <section class="card" data-dc-id="card-upload">
+    <div class="card-head">
+      <span class="ico">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 9V2.6M4.8 4.8 7 2.6l2.2 2.2" />
+          <path d="M2.6 9.4v1.2c0 .6.5 1 1 1h6.8c.6 0 1-.4 1-1V9.4" />
+        </svg>
+      </span>
+      <h3>日志上报</h3>
+    </div>
+    <p class="hint">达到时间间隔或大小阈值时上报一次，任一条件先到即触发。服务器返回 <code style="font-family: var(--mono); font-size: 10.5px">success</code> 后才删除本地日志。</p>
+
+    <div class="switch" data-dc-id="switch-upload">
+      <span class="txt"><b>启用日志上报</b><small>失败自动保留并重试</small></span>
+      <span class="toggle on"></span>
+    </div>
+
+    <div class="grid-2" style="margin-top: 10px">
+      <label class="field">
+        <span class="lbl">上报地址</span>
+        <input class="input mono" value="https://collector.example.com/api/logs" />
+      </label>
+      <label class="field">
+        <span class="lbl">认证信息（Bearer）</span>
+        <input class="input mono" value="••••••••••••••••" />
+      </label>
+      <label class="field">
+        <span class="lbl">每 N 分钟上报</span>
+        <input class="input mono" value="5" />
+      </label>
+      <label class="field">
+        <span class="lbl">日志达到 N MB 上报</span>
+        <input class="input mono" value="20" />
+      </label>
+    </div>
+
+    <p class="status-line ok">上次上报 00:15 · 已确认 42 条 · 下次 00:20</p>
+
+    <div class="btn-row">
+      <button class="btn primary">保存上报设置</button>
+      <button class="btn ghost">立即上报</button>
+    </div>
+  </section>
+
+  <!-- Webhook -->
+  <section class="card wide" data-dc-id="card-webhook">
+    <div class="card-head">
+      <span class="ico">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5.4 8.6 8.6 5.4M4.2 6.2 2.9 7.5a2.4 2.4 0 0 0 3.4 3.4l1.3-1.3M9.8 7.8l1.3-1.3a2.4 2.4 0 0 0-3.4-3.4L6.4 4.4" />
+        </svg>
+      </span>
+      <h3>Webhook 推送</h3>
+    </div>
+    <p class="hint">每条命中的请求完成后，向 Hook 地址 POST 一次 JSON：<code style="font-family: var(--mono); font-size: 10.5px">{curl, data, header}</code>。</p>
+
+    <div class="switch" data-dc-id="switch-webhook">
+      <span class="txt"><b>启用 Webhook 推送</b><small>发出即忘，不等待返回结果</small></span>
+      <span class="toggle"></span>
+    </div>
+
+    <div class="grid-2" style="margin-top: 10px">
+      <label class="field">
+        <span class="lbl">Hook 地址</span>
+        <input class="input mono" placeholder="https://hooks.example.com/httplog" />
+      </label>
+      <label class="field">
+        <span class="lbl">认证信息（可选，Bearer）</span>
+        <input class="input mono" placeholder="只填 token 本身" />
+      </label>
+    </div>
+
+    <p class="status-line">未启用 Webhook 推送。</p>
+
+    <div class="btn-row">
+      <button class="btn primary">保存 Webhook 设置</button>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>
