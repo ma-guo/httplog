@@ -189,6 +189,113 @@ func TestReportKeepsFilesWithoutExpectedResponse(t *testing.T) {
 	}
 }
 
+func TestMakeBatchesIsolatesLargeFiles(t *testing.T) {
+	dir := t.TempDir()
+	smallA := filepath.Join(dir, "ec-2026-01-01.jsonl")
+	smallB := filepath.Join(dir, "ec-2026-01-02.jsonl")
+	big := filepath.Join(dir, "ec-2026-01-03.jsonl")
+	if err := os.WriteFile(smallA, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(smallB, []byte("bb"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, []byte(strings.Repeat("x", singleUploadThreshold+1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	batches := makeBatches([]string{smallA, big, smallB})
+	if len(batches) != 2 {
+		t.Fatalf("批次 = %d，期望 2（小文件一组，大文件单独）", len(batches))
+	}
+	if len(batches[0].files) != 2 || batches[0].bytes != 3 {
+		t.Fatalf("小文件批次 = %+v", batches[0])
+	}
+	if len(batches[1].files) != 1 || batches[1].files[0] != big {
+		t.Fatalf("大文件批次 = %+v", batches[1])
+	}
+	if batches[1].bytes != singleUploadThreshold+1 {
+		t.Fatalf("大文件批次大小 = %d", batches[1].bytes)
+	}
+}
+
+func TestReportUploadsLargeArchiveAlone(t *testing.T) {
+	c, srv := newCollector(t, http.StatusOK)
+	dir := t.TempDir()
+	small := filepath.Join(dir, "ec-2026-01-01.jsonl")
+	big := filepath.Join(dir, "ec-2026-01-02.jsonl")
+	if err := os.WriteFile(small, []byte("small"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, []byte(strings.Repeat("x", singleUploadThreshold+1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(dir, 10, nil)
+	defer st.Close()
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10, TimeoutSeconds: 300}
+	up := newReporter(t, st, &cfg)
+
+	res := up.ReportNow()
+	if !res.OK || res.Files != 2 {
+		t.Fatalf("上报结果 = %+v", res)
+	}
+	if c.calls != 2 {
+		t.Fatalf("应分 2 次请求上报，实际 %d 次", c.calls)
+	}
+	if n, _ := st.ArchiveStats(); n != 0 {
+		t.Fatalf("成功后应删除全部日志，剩余 %d 个", n)
+	}
+}
+
+func TestReportKeepsRemainingBatchesOnFailure(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = io.Copy(io.Discard, r.Body)
+		if calls == 2 {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, "success")
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	small := filepath.Join(dir, "ec-2026-01-01.jsonl")
+	big := filepath.Join(dir, "ec-2026-01-02.jsonl")
+	if err := os.WriteFile(small, []byte("small"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, []byte(strings.Repeat("x", singleUploadThreshold+1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(dir, 10, nil)
+	defer st.Close()
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10, TimeoutSeconds: 300}
+	up := newReporter(t, st, &cfg)
+
+	res := up.ReportNow()
+	if res.OK {
+		t.Fatal("第二批失败时整体不应报成功")
+	}
+	if res.Files != 1 || !strings.Contains(res.Message, "已上报 1 个文件") {
+		t.Fatalf("部分成功信息 = %+v", res)
+	}
+	if calls != 2 {
+		t.Fatalf("请求次数 = %d，期望 2", calls)
+	}
+	if _, err := os.Stat(small); !os.IsNotExist(err) {
+		t.Fatalf("已成功的小文件应被删除: %v", err)
+	}
+	if _, err := os.Stat(big); err != nil {
+		t.Fatalf("失败批次的大文件应保留: %v", err)
+	}
+}
+
 func TestRequestTimeout(t *testing.T) {
 	cases := []struct {
 		seconds int

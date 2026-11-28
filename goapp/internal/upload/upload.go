@@ -30,6 +30,9 @@ const (
 	// defaultRequestTimeout applies when the config leaves timeoutSeconds
 	// unset. One report may be a large backlog, so allow a slow uplink.
 	defaultRequestTimeout = 300 * time.Second
+	// singleUploadThreshold isolates big archives: anything larger is sent in
+	// its own POST so one slow file cannot hold up the rest of the backlog.
+	singleUploadThreshold = 1 << 20 // 1 MiB
 	userAgent             = "ec-recorder/0.2.0"
 )
 
@@ -162,17 +165,35 @@ func (s *Server) report(cfg config.Upload) model.UploadResult {
 		return model.UploadResult{OK: true, Message: "没有待上报的日志"}
 	}
 
-	if err := s.post(files, cfg); err != nil {
-		return s.finish(model.UploadResult{OK: false, Files: len(files), Bytes: bytes, Message: err.Error()},
-			model.UploadStatus{LastFiles: len(files), LastBytes: bytes})
+	var sentFiles int
+	var sentBytes int64
+	for _, batch := range makeBatches(files) {
+		if err := s.post(batch.files, cfg); err != nil {
+			if sentFiles == 0 {
+				return s.finish(model.UploadResult{OK: false, Files: len(files), Bytes: bytes, Message: err.Error()},
+					model.UploadStatus{LastFiles: len(files), LastBytes: bytes})
+			}
+			return s.finish(model.UploadResult{
+				OK:      false,
+				Files:   sentFiles,
+				Bytes:   sentBytes,
+				Message: fmt.Sprintf("已上报 %d 个文件，后续失败: %v", sentFiles, err),
+			}, model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
+		}
+		if err := s.opts.Remove(batch.files); err != nil {
+			return s.finish(model.UploadResult{
+				OK:      false,
+				Files:   sentFiles,
+				Bytes:   sentBytes,
+				Message: fmt.Sprintf("已上报 %d 个文件，但删除本地日志失败: %v", sentFiles, err),
+			}, model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
+		}
+		sentFiles += len(batch.files)
+		sentBytes += batch.bytes
 	}
 
-	removeErr := s.opts.Remove(files)
-	res := model.UploadResult{OK: true, Files: len(files), Bytes: bytes}
-	if removeErr != nil {
-		res.Message = fmt.Sprintf("已上报，但删除本地日志失败: %v", removeErr)
-	}
-	return s.finish(res, model.UploadStatus{LastFiles: len(files), LastBytes: bytes})
+	return s.finish(model.UploadResult{OK: true, Files: sentFiles, Bytes: sentBytes},
+		model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
 }
 
 func (s *Server) finish(res model.UploadResult, st model.UploadStatus) model.UploadResult {
@@ -275,6 +296,42 @@ func (s *Server) post(files []string, cfg config.Upload) error {
 		return fmt.Errorf("上报未被确认（本地日志已保留）: %s", reason)
 	}
 	return nil
+}
+
+// uploadBatch is one POST: either a single archive above
+// singleUploadThreshold or a group of smaller archives.
+type uploadBatch struct {
+	files []string
+	bytes int64
+}
+
+// makeBatches groups small archives together but sends every archive larger
+// than 1 MiB alone, so a slow upload cannot block unrelated files.
+func makeBatches(files []string) []uploadBatch {
+	var (
+		small      []string
+		smallBytes int64
+		large      []uploadBatch
+	)
+	for _, name := range files {
+		info, err := os.Stat(name)
+		if err != nil {
+			// Surface the read error for this file without blocking others.
+			large = append(large, uploadBatch{files: []string{name}})
+			continue
+		}
+		if info.Size() > singleUploadThreshold {
+			large = append(large, uploadBatch{files: []string{name}, bytes: info.Size()})
+			continue
+		}
+		small = append(small, name)
+		smallBytes += info.Size()
+	}
+	var batches []uploadBatch
+	if len(small) > 0 {
+		batches = append(batches, uploadBatch{files: small, bytes: smallBytes})
+	}
+	return append(batches, large...)
 }
 
 // requestTimeout returns the configured per-report deadline, falling back to
