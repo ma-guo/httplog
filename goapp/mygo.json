@@ -2,7 +2,7 @@
   "name": "Httplog",
   "slug": "httplog",
   "identifier": "com.httplog.desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "copyright": "© 2026 Httplog",
   "publisher": "Httplog",
   "out": "build",
