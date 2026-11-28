@@ -14,3 +14,8 @@ out/
 # 本地抓包样本，可能含 Cookie / Token
 curls/
 
+
+# 上报服务本地配置、数据与二进制
+server/config.yaml
+server/uploads/
+server/server

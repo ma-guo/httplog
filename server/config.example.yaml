@@ -1,0 +1,12 @@
+# Httplog 日志上报服务配置
+
+# 监听端口。默认 9000。
+port: 9000
+
+# 上报认证 token。Httplog「设置 → 日志上报 → 认证信息」里填同一个值，
+# 客户端会以 Authorization: Bearer <token> 发送。必填，不能有空格。
+bearerToken: "change-me-to-a-long-random-token"
+
+# 日志保存目录。相对路径按本配置文件所在目录解析，支持 ~ 与 ~/xxx。
+# 目录不存在会自动创建。默认 uploads。
+saveDir: "./uploads"
