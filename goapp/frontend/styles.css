@@ -85,6 +85,31 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .btn.small { padding: 4px 10px; font-size: 12px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 
+/* 上报进行中：保持可见亮度，转圈表示请求还在路上 */
+.btn.loading {
+  opacity: 1;
+  cursor: progress;
+  color: var(--fg-dim);
+}
+.btn.loading::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 7px;
+  vertical-align: -1px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin .7s linear infinite;
+}
+@keyframes btn-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn.loading::before { animation-duration: 2s; }
+}
+
 /* ---------- 布局 ---------- */
 .layout {
   display: grid;

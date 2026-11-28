@@ -29,6 +29,9 @@ type Upload struct {
 	Token           string `json:"token"`
 	IntervalMinutes int    `json:"intervalMinutes"`
 	SizeMB          int    `json:"sizeMB"`
+	// TimeoutSeconds bounds one report round trip, including the body upload
+	// and the wait for the collector's response. Zero means the default.
+	TimeoutSeconds int `json:"timeoutSeconds"`
 }
 
 // Webhook pushes every recorded flow to a fixed endpoint as
@@ -122,6 +125,7 @@ func Default() Config {
 		Upload: Upload{
 			IntervalMinutes: 5,
 			SizeMB:          10,
+			TimeoutSeconds:  300,
 		},
 	}
 }
@@ -267,6 +271,9 @@ func normalize(c *Config) {
 	}
 	if c.Upload.SizeMB <= 0 {
 		c.Upload.SizeMB = 10
+	}
+	if c.Upload.TimeoutSeconds <= 0 {
+		c.Upload.TimeoutSeconds = 300
 	}
 	c.Upload.URL = strings.TrimSpace(c.Upload.URL)
 	c.Upload.Token = strings.TrimSpace(c.Upload.Token)

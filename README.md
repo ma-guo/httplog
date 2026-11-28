@@ -149,7 +149,8 @@ error / redacted / wsMessages`。
 - **触发规则**：距上次上报达到「每 N 分钟」**或**待上报日志达到「N MB」，任一先满足即上报一次。
 - **请求**：`POST <地址>`，`multipart/form-data`，字段 `files`（可重复）；认证信息以 `Authorization: Bearer <token>` 发送。
 - **删除条件**：必须同时满足 HTTP 2xx **且**响应体是 `success` 字符串（纯文本 `success` 或 JSON `{"success":"success"}`）。只有确认成功后才删除本地日志；任何其它响应都会保留文件等待下次重试，避免上报未接收却丢数据。
-- **立即上报**：手动触发一次，忽略时间/大小阈值。
+- **立即上报**：手动触发一次，忽略时间/大小阈值。上报期间按钮显示转圈动画。
+- **请求超时**：默认 300 秒，可在设置页调整；覆盖整次 POST（上传请求体 + 等待服务端响应）。
 - **接收端**：仓库自带 `server/`（Go，YAML 配置端口 / Bearer token / 保存目录，自动处理重名文件），部署方式见 `server/README.md`。
 
 「Webhook 推送」在每条命中记录完成后向 Hook 地址 POST：

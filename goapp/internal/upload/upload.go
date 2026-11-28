@@ -5,7 +5,9 @@ package upload
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -24,9 +26,11 @@ import (
 const (
 	// tickInterval is how often the reporter checks the local logs. It is a
 	// poll interval, not the configured upload cadence.
-	tickInterval   = 15 * time.Second
-	requestTimeout = 60 * time.Second
-	userAgent      = "ec-recorder/0.2.0"
+	tickInterval = 15 * time.Second
+	// defaultRequestTimeout applies when the config leaves timeoutSeconds
+	// unset. One report may be a large backlog, so allow a slow uplink.
+	defaultRequestTimeout = 300 * time.Second
+	userAgent             = "ec-recorder/0.2.0"
 )
 
 // Options wires the reporter to the capture store.
@@ -62,7 +66,7 @@ type Server struct {
 func New(opts Options) *Server {
 	return &Server{
 		opts:   opts,
-		client: &http.Client{Timeout: requestTimeout},
+		client: &http.Client{},
 		kick:   make(chan struct{}, 1),
 		stop:   make(chan struct{}),
 	}
@@ -254,8 +258,15 @@ func (s *Server) post(files []string, cfg config.Upload) error {
 		req.Header.Set("Authorization", bearer.Header(cfg.Token))
 	}
 
-	resp, err := s.client.Do(req)
+	timeout := requestTimeout(cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	resp, err := s.client.Do(req.WithContext(ctx))
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("上报请求超时（%d 秒）: %w", int(timeout/time.Second), err)
+		}
 		return fmt.Errorf("上报请求失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -264,6 +275,16 @@ func (s *Server) post(files []string, cfg config.Upload) error {
 		return fmt.Errorf("上报未被确认（本地日志已保留）: %s", reason)
 	}
 	return nil
+}
+
+// requestTimeout returns the configured per-report deadline, falling back to
+// the default when the option is unset or invalid.
+func requestTimeout(cfg config.Upload) time.Duration {
+	seconds := cfg.TimeoutSeconds
+	if seconds <= 0 {
+		seconds = int(defaultRequestTimeout / time.Second)
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // successResponse reports whether the collector confirmed receipt. Local logs

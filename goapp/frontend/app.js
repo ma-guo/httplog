@@ -238,6 +238,7 @@ function fillForm(config) {
   $('uploadTokenInput').value = up.token || '';
   $('uploadIntervalInput').value = up.intervalMinutes || 5;
   $('uploadSizeInput').value = up.sizeMB || 10;
+  $('uploadTimeoutInput').value = up.timeoutSeconds || 300;
 
   const hook = config.webhook || {};
   $('webhookEnabledInput').checked = !!hook.enabled;
@@ -311,6 +312,7 @@ function readUpload() {
     token: $('uploadTokenInput').value.trim(),
     intervalMinutes: Math.max(1, Number($('uploadIntervalInput').value) || 5),
     sizeMB: Math.max(1, Number($('uploadSizeInput').value) || 10),
+    timeoutSeconds: Math.max(1, Number($('uploadTimeoutInput').value) || 300),
   };
 }
 
@@ -724,6 +726,13 @@ function bind() {
   $('saveUploadBtn').onclick = saveUpload;
   $('saveWebhookBtn').onclick = saveWebhook;
   $('uploadNowBtn').onclick = async () => {
+    const btn = $('uploadNowBtn');
+    if (btn.classList.contains('loading')) return;
+    const label = btn.textContent;
+    btn.classList.add('loading');
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = '上报中…';
     try {
       const r = await ec.uploadNow();
       const detail = r.files
@@ -732,6 +741,11 @@ function bind() {
       toast(r.ok ? detail : (r.message || '上报失败'), r.ok ? 'ok' : 'err');
     } catch (err) {
       toast(`上报失败：${err.message}`, 'err');
+    } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      btn.textContent = label;
     }
     refreshUploadStatus();
   };

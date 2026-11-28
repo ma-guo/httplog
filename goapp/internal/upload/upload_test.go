@@ -189,6 +189,62 @@ func TestReportKeepsFilesWithoutExpectedResponse(t *testing.T) {
 	}
 }
 
+func TestRequestTimeout(t *testing.T) {
+	cases := []struct {
+		seconds int
+		want    time.Duration
+	}{
+		{0, 300 * time.Second},
+		{-1, 300 * time.Second},
+		{45, 45 * time.Second},
+		{600, 600 * time.Second},
+	}
+	for _, tc := range cases {
+		if got := requestTimeout(config.Upload{TimeoutSeconds: tc.seconds}); got != tc.want {
+			t.Errorf("TimeoutSeconds=%d: %s，期望 %s", tc.seconds, got, tc.want)
+		}
+	}
+}
+
+func TestReportTimesOutAndKeepsLogs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Slow collector: the client must give up before this returns.
+		time.Sleep(1500 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	st := store.New(dir, 10, nil)
+	defer st.Close()
+	st.Add(record(t, 1))
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{
+		Enabled:         true,
+		URL:             srv.URL,
+		IntervalMinutes: 5,
+		SizeMB:          10,
+		TimeoutSeconds:  1,
+	}
+	up := newReporter(t, st, &cfg)
+
+	start := time.Now()
+	res := up.ReportNow()
+	if res.OK {
+		t.Fatal("服务端不响应时上报不应成功")
+	}
+	if !strings.Contains(res.Message, "超时（1 秒）") {
+		t.Fatalf("错误信息应说明超时秒数，实际: %s", res.Message)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("超时未生效，耗时 %s", elapsed)
+	}
+	if n, _ := st.ArchiveStats(); n != 1 {
+		t.Fatalf("超时后应保留本地日志，实际剩 %d 个文件", n)
+	}
+}
+
 func TestSuccessResponseAcceptsSuccessString(t *testing.T) {
 	ok := []string{
 		`success`,

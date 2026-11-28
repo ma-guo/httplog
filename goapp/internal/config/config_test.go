@@ -22,6 +22,30 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestUploadTimeoutDefault(t *testing.T) {
+	if got := Default().Upload.TimeoutSeconds; got != 300 {
+		t.Errorf("默认上报超时 = %d，期望 300", got)
+	}
+
+	cfg := Default()
+	cfg.Upload.TimeoutSeconds = 0
+	merged, err := Merge(cfg, map[string]any{"upload": map[string]any{"enabled": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.Upload.TimeoutSeconds != 300 {
+		t.Errorf("未配置时应回落到 300，实际 %d", merged.Upload.TimeoutSeconds)
+	}
+
+	custom, err := Merge(Default(), map[string]any{"upload": map[string]any{"timeoutSeconds": 45}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.Upload.TimeoutSeconds != 45 {
+		t.Errorf("自定义超时 = %d，期望 45", custom.Upload.TimeoutSeconds)
+	}
+}
+
 func TestSaveLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := Default()
