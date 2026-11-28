@@ -16,8 +16,12 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/model"
 )
 
+// maxArchiveBytes is the point where the active archive is closed and the
+// next record goes to a numbered file, keeping individual logs uploadable.
+const maxArchiveBytes int64 = 5 << 20 // 5 MiB
+
 // Store keeps a bounded in-memory ring, appends every record to a per-day
-// JSONL file, and exports JSONL and HAR.
+// JSONL archive that rotates at maxArchiveBytes, and exports JSONL and HAR.
 //
 // The ring uses a fixed backing slice indexed by position modulo capacity.
 // Position 0 is the oldest record still resident, ID is position+1, and seq is
@@ -40,6 +44,7 @@ type Store struct {
 	file     *os.File
 	writer   *bufio.Writer
 	fileDate string
+	fileSize int64
 
 	onRecord func(model.Record)
 	onClear  func()
@@ -225,12 +230,54 @@ func mergeRecord(dst *model.Record, src model.Record) {
 
 func (s *Store) writeLocked(rec model.Record) {
 	day := time.Now().UTC().Format("2006-01-02")
-	if s.writer == nil || s.fileDate != day {
-		s.closeLocked()
-		if err := os.MkdirAll(s.outputDir, 0o755); err != nil {
+	if s.writer == nil || s.fileDate != day || s.fileSize >= maxArchiveBytes {
+		s.openArchiveLocked(day)
+	}
+	if s.writer == nil {
+		return
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return
+	}
+	if _, err := s.writer.Write(data); err != nil {
+		return
+	}
+	if err := s.writer.WriteByte('\n'); err != nil {
+		return
+	}
+	if err := s.writer.Flush(); err != nil {
+		return
+	}
+	s.fileSize += int64(len(data) + 1)
+}
+
+// openArchiveLocked opens the first archive for day with room left, appending
+// to an existing file, or creates ec-<day>.jsonl / ec-<day>-1.jsonl / ... when
+// the current one has reached maxArchiveBytes.
+func (s *Store) openArchiveLocked(day string) {
+	s.closeLocked()
+	if err := os.MkdirAll(s.outputDir, 0o755); err != nil {
+		return
+	}
+	base := "ec-" + day
+	for i := 0; i < 10000; i++ {
+		name := base + ".jsonl"
+		if i > 0 {
+			name = fmt.Sprintf("%s-%d.jsonl", base, i)
+		}
+		path := filepath.Join(s.outputDir, name)
+		info, err := os.Stat(path)
+		if err != nil && !os.IsNotExist(err) {
 			return
 		}
-		path := filepath.Join(s.outputDir, fmt.Sprintf("ec-%s.jsonl", day))
+		var size int64
+		if err == nil {
+			if info.IsDir() || info.Size() >= maxArchiveBytes {
+				continue
+			}
+			size = info.Size()
+		}
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
 			return
@@ -238,14 +285,9 @@ func (s *Store) writeLocked(rec model.Record) {
 		s.file = f
 		s.writer = bufio.NewWriterSize(f, 64*1024)
 		s.fileDate = day
-	}
-	data, err := json.Marshal(rec)
-	if err != nil {
+		s.fileSize = size
 		return
 	}
-	_, _ = s.writer.Write(data)
-	_ = s.writer.WriteByte('\n')
-	_ = s.writer.Flush()
 }
 
 func (s *Store) closeLocked() {
@@ -257,6 +299,7 @@ func (s *Store) closeLocked() {
 		_ = s.file.Close()
 		s.file = nil
 	}
+	s.fileSize = 0
 }
 
 // SeedMock fills the in-memory list with n synthetic records for list

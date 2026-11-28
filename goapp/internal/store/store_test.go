@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,6 +59,44 @@ func TestAddListGetStats(t *testing.T) {
 	st := s.Stats()
 	if st.Total != 2 || st.ByMethod["GET"] != 1 || st.ByHost["api.example.com"] != 2 {
 		t.Errorf("stats = %+v", st)
+	}
+}
+
+func TestArchiveRotatesAt5MiB(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, 10, nil)
+
+	big := sample(0, "", "GET", "https://api.example.com/big", 200)
+	big.RespBody = strings.Repeat("x", int(maxArchiveBytes)+1024)
+	s.Add(big)
+	s.Add(sample(0, "", "POST", "https://api.example.com/next", 201))
+	s.Close()
+
+	day := time.Now().UTC().Format("2006-01-02")
+	first := filepath.Join(dir, "ec-"+day+".jsonl")
+	second := filepath.Join(dir, "ec-"+day+"-1.jsonl")
+
+	info, err := os.Stat(first)
+	if err != nil {
+		t.Fatalf("第一个归档不存在: %v", err)
+	}
+	if info.Size() <= maxArchiveBytes {
+		t.Fatalf("第一个归档 %d 字节，应在超过 %d 后停止写入", info.Size(), maxArchiveBytes)
+	}
+	data, err := os.ReadFile(second)
+	if err != nil {
+		t.Fatalf("轮转文件不存在: %v", err)
+	}
+	lines := strings.Count(strings.TrimSuffix(string(data), "\n"), "\n") + 1
+	if lines != 1 {
+		t.Fatalf("轮转文件应为 1 条记录，实际 %d 行", lines)
+	}
+	var rec model.Record
+	if err := json.Unmarshal([]byte(strings.TrimSpace(string(data))), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.URL != "https://api.example.com/next" {
+		t.Fatalf("轮转后写入了错误记录: %s", rec.URL)
 	}
 }
 

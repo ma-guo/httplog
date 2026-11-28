@@ -332,7 +332,7 @@ tel</textarea>
 
           <p>
             每次上报是一个 <code>multipart/form-data</code> POST，字段名 <code>files</code>，
-            每份日志一个 part；文件按天生成，命名为 <code>ec-YYYY-MM-DD.jsonl</code>。
+            每份日志一个 part；文件按天生成，命名为 <code>ec-YYYY-MM-DD.jsonl</code>，单个文件超过 5 MB 自动续写 <code>-1</code>、<code>-2</code> 后缀。
             每行是一条抓包记录，与「导出 JSONL」格式相同。
           </p>
 

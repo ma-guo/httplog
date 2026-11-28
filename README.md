@@ -15,7 +15,7 @@
 | 规则抓包 | 域名（支持 `*.example.com`）、URL 包含/排除、请求方法白名单 |
 | 完整记录 | 请求/响应头、Body、状态码、耗时、大小、WebSocket 双向消息 |
 | 脱敏 | JSON / form / query / header 中的 token、cookie、手机号等字段掩码 |
-| 落盘 | 按天写 `ec-YYYY-MM-DD.jsonl`，内存列表 + 归档 |
+| 落盘 | 按天写 `ec-YYYY-MM-DD.jsonl`，单文件超过 5 MB 自动续写 `-1`、`-2`，内存列表 + 归档 |
 | 导出 | HAR 1.2（可直接给 Chrome DevTools / Charles 看）、JSONL |
 | 实时界面 | 请求列表增量更新，详情分标签页查看 |
 | P1 监听地址 | 可只监听 `127.0.0.1`，也可监听 `0.0.0.0` 供手机/其他电脑接入 |
@@ -132,7 +132,7 @@ Java：`-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=8899`，并把 CA 导入 J
 
 ## 输出
 
-- `~/ECRecorder/captures/ec-YYYY-MM-DD.jsonl`：每行一条完整记录。
+- `~/ECRecorder/captures/ec-YYYY-MM-DD.jsonl`：每行一条完整记录。单文件写到 5 MB 会轮转到 `ec-YYYY-MM-DD-1.jsonl`，避免日志文件过大。
 - 界面「导出 JSONL / HAR」会把当前内存中的记录写到同目录，并返回文件路径。
 - HAR 为 1.2 格式，含请求/响应头、Body、耗时、WebSocket 作为普通记录（消息在 `wsMessages` 字段）。
 
