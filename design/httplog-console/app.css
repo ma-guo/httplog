@@ -474,6 +474,20 @@ table.flow tr.sel .path { color: #d6e2ff; }
   color: var(--fg-dim);
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.format-note ul {
+  margin: 0 0 10px; padding-left: 16px;
+  font-size: 11.5px; line-height: 1.7; color: var(--fg-faint);
+}
+.format-note li { margin: 0 0 2px; }
+.format-note .term-list {
+  display: grid; grid-template-columns: 62px minmax(0, 1fr);
+  gap: 4px 10px; margin: 0 0 10px;
+}
+.format-note .term-list dt { font-size: 11px; color: var(--fg-dim); }
+.format-note .term-list dd {
+  margin: 0; font-family: var(--mono); font-size: 10.5px;
+  line-height: 1.7; color: var(--fg-faint); overflow-wrap: anywhere;
+}
 .format-note .hint { margin-bottom: 0; }
 
 @media (max-width: 900px) {

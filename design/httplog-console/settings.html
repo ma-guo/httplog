@@ -192,19 +192,58 @@
 
     <label class="field" style="margin-bottom: 8px">
       <textarea rows="12" data-dc-id="field-redact-keys">token
+authorization
+password
+passwd
+pwd
+secret
+cookie
+sessionid
+session_id
 access_token
 refresh_token
-authorization
-cookie
-password
-secret
+accessToken
+refreshToken
+sign
+signature
+secretkey
+appsecret
+idcard
+idno
+bankcard
 mobile
-id_card
-session_id
-csrf
-signature</textarea>
+phone
+mobilephone
+tel</textarea>
     </label>
-    <p class="hint" style="margin: 0">共 12 个字段 · 已在 3 条请求中命中并脱敏</p>
+    <p class="hint" style="margin: 0">共 24 个字段 · 已在 3 条请求中命中并脱敏</p>
+
+    <details class="format-note" data-dc-id="redact-help">
+      <summary>这些词条怎么用</summary>
+
+      <p>词条是「字段名关键词」，不是具体取值；按不区分大小写的「包含」匹配。命中以下位置时，对应的值会被替换成掩码：</p>
+      <ul>
+        <li>请求头 / 响应头的名称</li>
+        <li>JSON Body 的键（含嵌套对象与数组）</li>
+        <li>表单 Body 的字段名</li>
+        <li>URL 查询参数名</li>
+      </ul>
+
+      <p>默认词条分四类：</p>
+      <dl class="term-list">
+        <dt>凭据</dt>
+        <dd>token / access_token / refresh_token / authorization / cookie / session_id / sessionid</dd>
+        <dt>密码</dt>
+        <dd>password / passwd / pwd</dd>
+        <dt>密钥签名</dt>
+        <dd>secret / secretkey / appsecret / sign / signature</dd>
+        <dt>个人支付</dt>
+        <dd>mobile / mobilephone / phone / tel / idcard / idno / bankcard</dd>
+      </dl>
+
+      <p>按包含匹配，<code>token</code> 也会命中 <code>csrf_token</code>、<code>x-token</code>，<code>sign</code> 也会命中 <code>signature</code>；词条越短，命中范围越大。</p>
+      <p class="hint">掩码格式：凭证类保留前缀（如 <code>Bearer ***</code>）；8 个字符以内显示 <code>***</code>；更长时保留前 4 位与长度，如 <code>1381***(11)</code>。</p>
+    </details>
   </section>
 
   <!-- 证书与接入 -->
@@ -284,7 +323,7 @@ signature</textarea>
       <button class="btn ghost">立即上报</button>
     </div>
 
-    <details class="format-note" open data-dc-id="upload-format">
+    <details class="format-note" data-dc-id="upload-format">
           <summary>上报数据说明与 POST 示例</summary>
 
           <p>
