@@ -18,6 +18,8 @@ func MarshalYAML(cfg Config) ([]byte, error) {
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return nil, err
 	}
+	// The CA directory is machine-specific: never carry it in a settings file.
+	delete(obj, "sslCaDir")
 	return yaml.Marshal(obj)
 }
 
@@ -31,6 +33,9 @@ func ParseYAML(data []byte) (Config, error) {
 	if obj == nil {
 		return Default(), fmt.Errorf("YAML 内容为空")
 	}
+	// Imported files must not move the CA directory of the current machine,
+	// even when they come from an older version that wrote the field.
+	delete(obj, "sslCaDir")
 	raw, err := json.Marshal(obj)
 	if err != nil {
 		return Default(), fmt.Errorf("解析 YAML 失败: %w", err)

@@ -33,6 +33,7 @@ function bindBridge() {
     setConfig: (patch) => call('SetConfig', patch),
     exportSettings: () => call('ExportSettings'),
     importSettings: () => call('ImportSettings'),
+    chooseCADir: () => call('ChooseCADir'),
     startProxy: () => call('StartProxy'),
     stopProxy: () => call('StopProxy'),
     proxyStatus: () => call('ProxyStatus'),
@@ -810,6 +811,24 @@ function bind() {
   $('copyCaPathBtn').onclick = () => {
     if (state.config && state.config.sslCaDir) {
       copy(`${state.config.sslCaDir}/certs/ca.pem`, '根证书路径');
+    }
+  };
+
+  $('chooseCaDirBtn').onclick = async () => {
+    if (!window.confirm('切换 CA 目录会重启代理。当前证书会复制到新目录，已安装客户端无需重新安装证书。确定继续？')) return;
+    try {
+      const r = await ec.chooseCADir();
+      if (r.ok && r.config) {
+        state.config = r.config.config;
+        state.logDir = r.config.logDir || state.logDir;
+        fillForm(state.config);
+        await refreshStatus();
+        toast(`CA 目录已切换到：${r.path}`, 'ok');
+      } else if (!r.canceled) {
+        toast(`切换失败：${r.message || '未知错误'}`, 'err');
+      }
+    } catch (err) {
+      toast(`切换失败：${err.message}`, 'err');
     }
   };
 

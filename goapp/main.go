@@ -118,9 +118,38 @@ func (r *Recorder) ImportSettings() SettingsResult {
 	if err != nil {
 		return SettingsResult{OK: false, Message: err.Error()}
 	}
+	// The CA directory is machine-specific and never imported.
+	cfg.SslCaDir = r.app.Config().SslCaDir
 	cfg, err = r.app.ReplaceConfig(cfg)
 	res := SettingsResult{OK: err == nil, Path: paths[0]}
 	if err != nil {
+		res.Message = err.Error()
+		return res
+	}
+	result := r.configResult(cfg)
+	res.Config = &result
+	return res
+}
+
+// ChooseCADir asks for a new CA directory, moves the existing certificate
+// there and restarts the proxy.
+func (r *Recorder) ChooseCADir() SettingsResult {
+	dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title:             "选择 CA 证书目录",
+		Directory:         true,
+		CreateDirectories: true,
+		DefaultPath:       r.app.Config().SslCaDir,
+	})
+	if err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	if len(dirs) == 0 {
+		return SettingsResult{OK: false, Canceled: true}
+	}
+	cfg, err := r.app.SetCADir(dirs[0])
+	res := SettingsResult{OK: err == nil, Path: cfg.SslCaDir}
+	if err != nil {
+		res.OK = false
 		res.Message = err.Error()
 		return res
 	}
@@ -337,23 +366,15 @@ func main() {
 		{Role: mygo.RoleWindowMenu},
 	}))
 
+	// Only the window's close button hides to the tray (when the setting asks
+	// for it). An explicit quit — Cmd+Q, the Dock menu or the tray's own
+	// "退出程序" — always exits, so the Dock icon cannot stay behind.
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if e.SessionEnding {
 			_ = s.shutdown()
 			return
 		}
 		if s.quit.Load() {
-			return
-		}
-		// Default: closing the window or choosing Quit only hides the window;
-		// the proxy and tray keep running. The tray's "退出程序" sets forceQuit
-		// and goes through the real shutdown below.
-		if !s.forceQuit.Load() && a.Config().QuitKeepsRunning {
-			e.PreventDefault()
-			if s.win != nil {
-				s.win.Hide()
-			}
-			log.Printf("窗口关闭，进程继续在状态栏运行")
 			return
 		}
 		e.PreventDefault()
@@ -374,6 +395,7 @@ func main() {
 	// A closed window must not end the process: the tray stays available.
 	mygo.App.OnWindowAllClosed(func() {
 		if a.Config().QuitKeepsRunning && !s.forceQuit.Load() {
+			s.enterBackground()
 			return
 		}
 		mygo.App.Quit()
@@ -394,6 +416,7 @@ func main() {
 			}
 			if s.app.Config().QuitKeepsRunning {
 				e.PreventDefault()
+				s.enterBackground()
 				s.win.Hide()
 			}
 		})

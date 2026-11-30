@@ -45,7 +45,7 @@ lsof -nP -iTCP:8898 -sTCP:LISTEN   # CA 下载页
 ```bash
 security add-trusted-cert -r trustRoot \
   -k ~/Library/Keychains/login.keychain-db \
-  ~/.ec-recorder/ca/certs/ca.pem
+  <CA 目录>/certs/ca.pem
 ```
 
 检查：
@@ -138,7 +138,7 @@ curl --socks5-hostname 127.0.0.1:1080 https://example.com
 Node：
 
 ```bash
-export NODE_EXTRA_CA_CERTS="$HOME/.ec-recorder/ca/certs/ca.pem"
+export NODE_EXTRA_CA_CERTS="<CA 目录>/certs/ca.pem"
 export HTTPS_PROXY=http://127.0.0.1:8899
 ```
 
@@ -149,7 +149,7 @@ export HTTPS_PROXY=http://127.0.0.1:8899
 Python：
 
 ```bash
-export REQUESTS_CA_BUNDLE=~/.ec-recorder/ca/certs/ca.pem
+export REQUESTS_CA_BUNDLE="<CA 目录>/certs/ca.pem"
 export HTTPS_PROXY=http://127.0.0.1:8899
 ```
 
@@ -157,7 +157,7 @@ Java：
 
 ```bash
 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=8899
-keytool -importcert -alias ec-recorder -file ~/.ec-recorder/ca/certs/ca.pem \
+keytool -importcert -alias ec-recorder -file "<CA 目录>/certs/ca.pem" \
   -keystore "$JAVA_HOME/lib/security/cacerts"
 ```
 

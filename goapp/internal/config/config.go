@@ -93,6 +93,20 @@ var defaultRedactKeys = []string{
 	"idno", "bankcard", "mobile", "phone", "mobilephone", "tel",
 }
 
+// DefaultCADir returns the initial CA directory for this platform, kept beside
+// the configuration file:
+//
+//	macOS   ~/Library/Application Support/ec-recorder/ca
+//	Windows %AppData%\ec-recorder\ca
+//	Linux   ~/.config/ec-recorder/ca
+func DefaultCADir() string {
+	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+		return filepath.Join(dir, "ec-recorder", "ca")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".ec-recorder", "ca")
+}
+
 // Default returns the default configuration for the current user.
 func Default() Config {
 	home, _ := os.UserHomeDir()
@@ -100,7 +114,7 @@ func Default() Config {
 		Port:               8899,
 		ListenHost:         "127.0.0.1",
 		AutoStart:          true,
-		SslCaDir:           filepath.Join(home, ".ec-recorder", "ca"),
+		SslCaDir:           DefaultCADir(),
 		OutputDir:          filepath.Join(home, "ECRecorder", "captures"),
 		MaxRecordsInMemory: 2000,
 		SystemProxyOnStart: false,
@@ -263,8 +277,7 @@ func normalize(c *Config) {
 		c.OutputDir = filepath.Join(home, "ECRecorder", "captures")
 	}
 	if c.SslCaDir == "" {
-		home, _ := os.UserHomeDir()
-		c.SslCaDir = filepath.Join(home, ".ec-recorder", "ca")
+		c.SslCaDir = DefaultCADir()
 	}
 	if c.Upload.IntervalMinutes <= 0 {
 		c.Upload.IntervalMinutes = 5

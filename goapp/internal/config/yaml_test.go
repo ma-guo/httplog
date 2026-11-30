@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestYAMLRoundTrip(t *testing.T) {
 	cfg := Default()
@@ -26,6 +29,28 @@ func TestYAMLRoundTrip(t *testing.T) {
 	}
 	if len(got.RedactKeys) != 2 || got.RedactKeys[1] != "mobile" {
 		t.Fatalf("redact keys differ: %#v", got.RedactKeys)
+	}
+}
+
+func TestYAMLExcludesCADir(t *testing.T) {
+	cfg := Default()
+	cfg.SslCaDir = "/custom/ca/dir"
+
+	data, err := MarshalYAML(cfg)
+	if err != nil {
+		t.Fatalf("MarshalYAML: %v", err)
+	}
+	if strings.Contains(string(data), "sslCaDir") || strings.Contains(string(data), "/custom/ca/dir") {
+		t.Fatalf("导出不应包含 CA 目录:\n%s", data)
+	}
+
+	// An old file that still has the field must not move the CA directory.
+	got, err := ParseYAML([]byte("port: 8899\nsslCaDir: /someone/elses/ca\n"))
+	if err != nil {
+		t.Fatalf("ParseYAML: %v", err)
+	}
+	if got.SslCaDir == "/someone/elses/ca" {
+		t.Fatalf("导入不应采用文件里的 CA 目录: %q", got.SslCaDir)
 	}
 }
 

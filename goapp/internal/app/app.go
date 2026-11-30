@@ -312,7 +312,8 @@ func (a *App) applyConfig(cfg config.Config) (config.Config, error) {
 
 	needsRestart := old.Port != cfg.Port || old.ListenHost != cfg.ListenHost ||
 		old.SocksEnabled != cfg.SocksEnabled || old.SocksPort != cfg.SocksPort ||
-		old.CaServerEnabled != cfg.CaServerEnabled || old.CaServerPort != cfg.CaServerPort
+		old.CaServerEnabled != cfg.CaServerEnabled || old.CaServerPort != cfg.CaServerPort ||
+		old.SslCaDir != cfg.SslCaDir
 	var err error
 	if needsRestart {
 		a.lifeMu.Lock()

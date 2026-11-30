@@ -49,7 +49,13 @@ go build -o ec-recorder .
 | Windows | `%AppData%\ec-recorder\config.json` |
 | Linux | `~/.config/ec-recorder/config.json` |
 
-默认输出目录：`~/ECRecorder/captures/`，CA 目录：`~/.ec-recorder/ca/`。
+默认输出目录：`~/ECRecorder/captures/`。CA 目录按平台初始化，可在设置页「证书与接入 → 切换位置」修改：
+
+| 平台 | 默认 CA 目录 |
+|---|---|
+| macOS | `~/Library/Application Support/ec-recorder/ca` |
+| Windows | `%AppData%\ec-recorder\ca` |
+| Linux | `~/.config/ec-recorder/ca` |
 
 顶栏 **「设置」** 集中管理：代理端口、监听地址、系统代理接管、SOCKS5 / CA 下载页开关、CA 证书安装、捕获规则（域名 / URL 包含排除 / 方法 / Body 上限）与脱敏字段。开关类改动即时保存，端口 / 监听地址 / SOCKS / CA 页在下次启动代理时生效。设置页底部的 **「导出设置 / 导入设置」** 可把全部配置保存为 YAML 文件，或用 YAML 文件替换当前配置（端口等监听项在重启代理后生效）。
 
@@ -106,14 +112,14 @@ Android 7+ 默认不信任用户证书，App 内抓包可能需要 network secur
 
 ### 4. 不走系统代理的运行时
 
-Node 自带 CA 集，需要：
+Node 自带 CA 集，需要（`<CA 目录>` 用设置页显示的路径）：
 
 ```bash
-export NODE_EXTRA_CA_CERTS="$HOME/.ec-recorder/ca/certs/ca.pem"
+export NODE_EXTRA_CA_CERTS="<CA 目录>/certs/ca.pem"
 export HTTPS_PROXY=http://127.0.0.1:8899
 ```
 
-Python：`REQUESTS_CA_BUNDLE=~/.ec-recorder/ca/certs/ca.pem`。
+Python：`REQUESTS_CA_BUNDLE=<CA 目录>/certs/ca.pem`。
 Java：`-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=8899`，并把 CA 导入 JKS。
 
 ---

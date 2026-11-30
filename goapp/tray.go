@@ -86,8 +86,20 @@ func blend(img *image.RGBA, x, y int, c color.RGBA, coverage float64) {
 	img.Pix[i+3] = uint8(oa * 255)
 }
 
+// enterBackground hides the Dock icon while the window lives in the tray.
+// Other platforms ignore the activation policy.
+func (s *session) enterBackground() {
+	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+}
+
+// enterForeground restores the Dock icon when the window comes back.
+func (s *session) enterForeground() {
+	mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
+}
+
 // showWindow brings the main window back from the tray.
 func (s *session) showWindow() {
+	s.enterForeground()
 	mygo.App.Show()
 	w := s.win
 	if w == nil {

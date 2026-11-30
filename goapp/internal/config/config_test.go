@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,16 @@ func TestDefaults(t *testing.T) {
 	}
 	if len(cfg.RedactKeys) == 0 {
 		t.Error("redact keys missing")
+	}
+}
+
+func TestDefaultCADir(t *testing.T) {
+	dir := DefaultCADir()
+	if dir == "" || !filepath.IsAbs(dir) {
+		t.Fatalf("DefaultCADir = %q，应为绝对路径", dir)
+	}
+	if !strings.Contains(dir, "ec-recorder") || filepath.Base(dir) != "ca" {
+		t.Fatalf("DefaultCADir = %q，应位于 ec-recorder 下的 ca 目录", dir)
 	}
 }
 
