@@ -20,6 +20,17 @@ func TestHostMatches(t *testing.T) {
 		{"api.example.com:8080", "api.example.com", true},
 		{"", "*.example.com", false},
 		{"api.example.com", "", false},
+		// A bare "*" matches every host, including deep subdomains.
+		{"api.qq.com", "*", true},
+		{"a.b.c.qq.com:443", "*", true},
+		{"qq.com", "*", true},
+		{"", "*", true},
+		// "*.qq.com" matches the domain and any depth of subdomain.
+		{"api.qq.com", "*.qq.com", true},
+		{"a.b.qq.com", "*.qq.com", true},
+		{"qq.com", "*.qq.com", true},
+		{"notqq.com", "*.qq.com", false},
+		{"qq.com.evil.test", "*.qq.com", false},
 	}
 	for _, c := range cases {
 		if got := HostMatches(c.host, c.pattern); got != c.want {
@@ -55,5 +66,14 @@ func TestMatch(t *testing.T) {
 	off.Enabled = false
 	if Match(off, "GET", "https://api.example.com/api/users", "api.example.com") {
 		t.Fatal("disabled rules must not record")
+	}
+
+	// Only "*" in the host list records every domain.
+	anyHost := config.Rules{Enabled: true, Hosts: []string{"*"}, Methods: []string{"GET"}}
+	if !Match(anyHost, "GET", "https://anything.example/api", "anything.example") {
+		t.Fatal("* should match every host")
+	}
+	if !Match(anyHost, "GET", "https://a.b.qq.com/x", "a.b.qq.com") {
+		t.Fatal("* should match deep subdomains")
 	}
 }

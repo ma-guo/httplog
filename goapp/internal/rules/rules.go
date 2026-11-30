@@ -26,6 +26,10 @@ func HostMatches(host, pattern string) bool {
 }
 
 func hostMatchesName(h, p string) bool {
+	// A single "*" matches every host.
+	if p == "*" {
+		return true
+	}
 	if strings.HasPrefix(p, "*.") {
 		suffix := p[1:] // ".example.com"
 		return h == p[2:] || strings.HasSuffix(h, suffix)

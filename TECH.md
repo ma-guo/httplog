@@ -169,7 +169,7 @@ keytool -importcert -alias httplog -file "<CA 目录>/certs/ca.pem" \
 
 | 规则 | 默认值 | 说明 |
 |---|---|---|
-| 只记录这些域名 | 空 | 精确或 `*.example.com`；空 = 全部记录 |
+| 只记录这些域名 | 空 | 精确、`*.qq.com` 匹配子域名、`*` 匹配全部；空 = 全部记录 |
 | URL 包含 | 空 | 命中任一即记录 |
 | URL 排除 | 图片/字体/视频后缀 | 排除优先于包含 |
 | 方法白名单 | GET/POST/PUT/PATCH/DELETE | 不含 OPTIONS/HEAD |

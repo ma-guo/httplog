@@ -205,11 +205,11 @@
 
       <section class="settings-card">
         <h3>捕获规则</h3>
-        <p class="hint">留空表示不限制；多值用逗号或换行分隔。不匹配的流量仍会正常转发。</p>
+        <p class="hint">留空表示不限制；多值用逗号或换行分隔。支持 <code>*.qq.com</code> 匹配子域名，单独只填 <code>*</code> 匹配所有域名。不匹配的流量仍会正常转发。</p>
 
         <label class="field">
           <span>只记录这些域名</span>
-          <textarea id="hostsInput" rows="2" placeholder="api.example.com&#10;*.example.com"></textarea>
+          <textarea id="hostsInput" rows="3" placeholder="api.example.com&#10;*.qq.com&#10;*"></textarea>
         </label>
 
         <label class="field">
