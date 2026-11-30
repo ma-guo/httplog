@@ -5,7 +5,8 @@ const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
 
-const { loadConfig, saveConfig } = require('../core/config');
+const { loadConfig, saveConfig, defaultConfig, deepMerge } = require('../core/config');
+const yaml = require('../core/yaml');
 const { CaptureStore } = require('../core/store');
 const { RecorderProxy } = require('../core/proxy-server');
 
@@ -76,6 +77,60 @@ function registerIpc() {
     store.outputDir = config.outputDir;
     send('proxy:status', proxy.getStatus());
     return { ok: true, config };
+  });
+
+  ipcMain.handle('config:export', async () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: '导出设置',
+      defaultPath: path.join(app.getPath('documents'), `ec-recorder-settings-${stamp}.yaml`),
+      filters: [{ name: 'YAML 文件', extensions: ['yaml', 'yml'] }],
+    });
+    if (canceled || !filePath) return { ok: false, canceled: true };
+    try {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, `# EC Recorder 设置\n${yaml.stringify(config)}\n`, 'utf8');
+      return { ok: true, path: filePath };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  });
+
+  ipcMain.handle('config:import', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: '导入设置',
+      properties: ['openFile'],
+      filters: [{ name: 'YAML 文件', extensions: ['yaml', 'yml'] }],
+    });
+    if (canceled || !filePaths || !filePaths.length) return { ok: false, canceled: true };
+
+    let parsed;
+    try {
+      parsed = yaml.parse(fs.readFileSync(filePaths[0], 'utf8'));
+    } catch (err) {
+      return { ok: false, message: `YAML 解析失败：${err.message}` };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, message: 'YAML 内容不是设置对象。' };
+    }
+
+    const defaults = defaultConfig();
+    const imported = deepMerge(defaults, parsed);
+    if (!imported.rules || typeof imported.rules !== 'object' || Array.isArray(imported.rules)) {
+      imported.rules = defaults.rules;
+    }
+    for (const key of ['hosts', 'urlInclude', 'urlExclude', 'methods']) {
+      if (!Array.isArray(imported.rules[key])) imported.rules[key] = defaults.rules[key];
+    }
+    if (!Array.isArray(imported.redactKeys)) imported.redactKeys = defaults.redactKeys;
+    imported.port = Number(imported.port) || defaults.port;
+
+    config = imported;
+    saveConfig(configPath, config);
+    proxy.applyConfig(config);
+    store.outputDir = config.outputDir;
+    send('proxy:status', proxy.getStatus());
+    return { ok: true, config, path: filePaths[0] };
   });
 
   ipcMain.handle('proxy:start', async () => {

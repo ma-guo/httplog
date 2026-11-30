@@ -43,7 +43,10 @@ const electronStub = {
   ipcMain: {
     handle: (channel, fn) => handlers.set(channel, fn),
   },
-  dialog: { showSaveDialog: async () => ({ canceled: true }) },
+  dialog: {
+    showSaveDialog: async () => ({ canceled: true }),
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+  },
   shell: { showItemInFolder: () => {}, openPath: () => {}, openExternal: () => {} },
   Menu: { setApplicationMenu: () => {} },
 };
@@ -64,7 +67,7 @@ test('启动后注册了完整的 IPC 接口', async () => {
   await new Promise((r) => setTimeout(r, 400));
 
   const expected = [
-    'config:get', 'config:set',
+    'config:get', 'config:set', 'config:export', 'config:import',
     'proxy:start', 'proxy:stop', 'proxy:status',
     'ca:install', 'ca:reveal',
     'flows:list', 'flows:get', 'flows:stats', 'flows:clear', 'flows:export',

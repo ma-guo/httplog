@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('ec', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
+  exportSettings: () => ipcRenderer.invoke('config:export'),
+  importSettings: () => ipcRenderer.invoke('config:import'),
 
   startProxy: () => ipcRenderer.invoke('proxy:start'),
   stopProxy: () => ipcRenderer.invoke('proxy:stop'),

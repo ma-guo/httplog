@@ -286,21 +286,34 @@ func (a *App) SetConfig(patch map[string]any) (config.Config, error) {
 	a.cfgMu.Lock()
 	old := a.cfg
 	merged, err := config.Merge(old, patch)
+	a.cfgMu.Unlock()
 	if err != nil {
-		a.cfgMu.Unlock()
 		return old, err
 	}
-	a.cfg = merged
+	return a.applyConfig(merged)
+}
+
+// ReplaceConfig replaces the whole configuration, as when importing a settings
+// file, and applies it like SetConfig.
+func (a *App) ReplaceConfig(cfg config.Config) (config.Config, error) {
+	return a.applyConfig(cfg)
+}
+
+func (a *App) applyConfig(cfg config.Config) (config.Config, error) {
+	a.cfgMu.Lock()
+	old := a.cfg
+	a.cfg = cfg
 	a.cfgMu.Unlock()
 
-	if err := config.Save(a.cfgPath, merged); err != nil {
-		return merged, err
+	if err := config.Save(a.cfgPath, cfg); err != nil {
+		return cfg, err
 	}
-	a.store.SetOutputDir(merged.OutputDir)
+	a.store.SetOutputDir(cfg.OutputDir)
 
-	needsRestart := old.Port != merged.Port || old.ListenHost != merged.ListenHost ||
-		old.SocksEnabled != merged.SocksEnabled || old.SocksPort != merged.SocksPort ||
-		old.CaServerEnabled != merged.CaServerEnabled || old.CaServerPort != merged.CaServerPort
+	needsRestart := old.Port != cfg.Port || old.ListenHost != cfg.ListenHost ||
+		old.SocksEnabled != cfg.SocksEnabled || old.SocksPort != cfg.SocksPort ||
+		old.CaServerEnabled != cfg.CaServerEnabled || old.CaServerPort != cfg.CaServerPort
+	var err error
 	if needsRestart {
 		a.lifeMu.Lock()
 		err = a.restartLocked()
@@ -310,7 +323,7 @@ func (a *App) SetConfig(patch map[string]any) (config.Config, error) {
 		a.up.Kick()
 	}
 	a.notifyStatus()
-	return merged, err
+	return cfg, err
 }
 
 // StartUploader begins the background log reporter.

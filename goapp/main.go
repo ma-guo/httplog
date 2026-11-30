@@ -2,11 +2,14 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -39,15 +42,91 @@ type ConfigResult struct {
 	LogDir     string        `json:"logDir"`
 }
 
+func (r *Recorder) configResult(cfg config.Config) ConfigResult {
+	return ConfigResult{Config: cfg, ConfigPath: r.app.ConfigPath(), LogDir: config.LogDir()}
+}
+
+// SettingsResult is returned by the settings import and export actions.
+type SettingsResult struct {
+	OK       bool          `json:"ok"`
+	Canceled bool          `json:"canceled,omitempty"`
+	Path     string        `json:"path,omitempty"`
+	Message  string        `json:"message,omitempty"`
+	Config   *ConfigResult `json:"config,omitempty"`
+}
+
 // GetConfig returns the saved configuration.
 func (r *Recorder) GetConfig() ConfigResult {
-	return ConfigResult{Config: r.app.Config(), ConfigPath: r.app.ConfigPath(), LogDir: config.LogDir()}
+	return r.configResult(r.app.Config())
 }
 
 // SetConfig merges a patch into the configuration and applies it.
 func (r *Recorder) SetConfig(patch map[string]any) (ConfigResult, error) {
 	cfg, err := r.app.SetConfig(patch)
-	return ConfigResult{Config: cfg, ConfigPath: r.app.ConfigPath(), LogDir: config.LogDir()}, err
+	return r.configResult(cfg), err
+}
+
+// ExportSettings writes the whole configuration to a YAML file.
+func (r *Recorder) ExportSettings() SettingsResult {
+	cfg := r.app.Config()
+	name := fmt.Sprintf("ec-recorder-settings-%s.yaml", time.Now().Format("2006-01-02"))
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Title:       "导出设置",
+		DefaultPath: filepath.Join(cfg.OutputDir, name),
+		Filters:     []mygo.FileFilter{{Name: "YAML 文件", Extensions: []string{"yaml", "yml"}}},
+	})
+	if err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	if path == "" {
+		return SettingsResult{OK: false, Canceled: true}
+	}
+
+	data, err := config.MarshalYAML(cfg)
+	if err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	data = append([]byte("# EC Recorder 设置\n"), data...)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	return SettingsResult{OK: true, Path: path}
+}
+
+// ImportSettings replaces the configuration with a YAML file's contents and
+// applies it immediately.
+func (r *Recorder) ImportSettings() SettingsResult {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title:   "导入设置",
+		Filters: []mygo.FileFilter{{Name: "YAML 文件", Extensions: []string{"yaml", "yml"}}},
+	})
+	if err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	if len(paths) == 0 {
+		return SettingsResult{OK: false, Canceled: true}
+	}
+
+	data, err := os.ReadFile(paths[0])
+	if err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	cfg, err := config.ParseYAML(data)
+	if err != nil {
+		return SettingsResult{OK: false, Message: err.Error()}
+	}
+	cfg, err = r.app.ReplaceConfig(cfg)
+	res := SettingsResult{OK: err == nil, Path: paths[0]}
+	if err != nil {
+		res.Message = err.Error()
+		return res
+	}
+	result := r.configResult(cfg)
+	res.Config = &result
+	return res
 }
 
 // StartProxy starts the recording proxy.

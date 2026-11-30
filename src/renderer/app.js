@@ -303,6 +303,32 @@ function bind() {
 
   $('saveRulesBtn').onclick = saveRules;
 
+  $('exportSettingsBtn').onclick = async () => {
+    try {
+      const r = await window.ec.exportSettings();
+      if (r.ok) toast(`设置已导出：${r.path}`, 'ok');
+      else if (!r.canceled) toast(`导出失败：${r.message || '未知错误'}`, 'err');
+    } catch (err) {
+      toast(`导出失败：${err.message}`, 'err');
+    }
+  };
+
+  $('importSettingsBtn').onclick = async () => {
+    if (!window.confirm('导入将用 YAML 文件中的内容替换当前全部设置，确定继续？')) return;
+    try {
+      const r = await window.ec.importSettings();
+      if (r.ok) {
+        state.config = r.config;
+        fillForm(r.config);
+        toast(`设置已导入：${r.path}\n端口等改动将在重启代理后生效。`, 'ok');
+      } else if (!r.canceled) {
+        toast(`导入失败：${r.message || '未知错误'}`, 'err');
+      }
+    } catch (err) {
+      toast(`导入失败：${err.message}`, 'err');
+    }
+  };
+
   $('exportJsonlBtn').onclick = async () => {
     const r = await window.ec.exportFlows('jsonl');
     if (r.ok) toast(`已导出：${r.path}`, 'ok');

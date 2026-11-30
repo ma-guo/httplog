@@ -93,6 +93,8 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .btn.danger { color: var(--red); border-color: #4a2a30; }
 .btn.danger:hover { background: #3a2026; }
 .btn.wide { width: 100%; margin-top: 4px; }
+.btn-row { display: flex; gap: 8px; }
+.btn-row .btn { flex: 1; }
 .btn.small { padding: 4px 10px; font-size: 12px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 

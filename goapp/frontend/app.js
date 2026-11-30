@@ -31,6 +31,8 @@ function bindBridge() {
   return {
     getConfig: () => call('GetConfig'),
     setConfig: (patch) => call('SetConfig', patch),
+    exportSettings: () => call('ExportSettings'),
+    importSettings: () => call('ImportSettings'),
     startProxy: () => call('StartProxy'),
     stopProxy: () => call('StopProxy'),
     proxyStatus: () => call('ProxyStatus'),
@@ -752,6 +754,36 @@ function bind() {
 
   $('settingsBtn').onclick = openSettings;
   $('settingsCloseBtn').onclick = closeSettings;
+
+  $('exportSettingsBtn').onclick = async () => {
+    try {
+      const r = await ec.exportSettings();
+      if (r.ok) toast(`设置已导出：${r.path}`, 'ok');
+      else if (!r.canceled) toast(`导出失败：${r.message || '未知错误'}`, 'err');
+    } catch (err) {
+      toast(`导出失败：${err.message}`, 'err');
+    }
+  };
+
+  $('importSettingsBtn').onclick = async () => {
+    if (!window.confirm('导入将用 YAML 文件中的内容替换当前全部设置，确定继续？')) return;
+    try {
+      const r = await ec.importSettings();
+      if (r.ok && r.config) {
+        state.config = r.config.config;
+        state.logDir = r.config.logDir || state.logDir;
+        fillForm(state.config);
+        await refreshStatus();
+        refreshUploadStatus();
+        refreshWebhookStatus();
+        toast(`设置已导入：${r.path}`, 'ok');
+      } else if (!r.canceled) {
+        toast(`导入失败：${r.message || '未知错误'}`, 'err');
+      }
+    } catch (err) {
+      toast(`导入失败：${err.message}`, 'err');
+    }
+  };
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
