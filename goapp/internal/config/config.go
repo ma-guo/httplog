@@ -2,7 +2,9 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,9 +132,47 @@ func MigrateLegacyDir() error {
 		return nil
 	}
 	if err := os.Rename(legacy, current); err != nil {
-		return fmt.Errorf("迁移旧配置目录 %s 失败: %w", legacy, err)
+		// Windows keeps handles open for files of a running instance, which
+		// makes the rename fail. Copy instead so settings are not lost.
+		if copyErr := copyDir(legacy, current); copyErr != nil {
+			return fmt.Errorf("迁移旧配置目录 %s 失败: %w", legacy, copyErr)
+		}
 	}
 	return nil
+}
+
+// copyDir copies src into dst, skipping files that already exist. Directories
+// and regular files are enough; the config directory holds no links.
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		if _, err := os.Stat(target); err == nil {
+			return nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
 }
 
 // migrateLegacyCADir rewrites a CA path that still points into the old user
@@ -191,13 +231,23 @@ func Default() Config {
 	}
 }
 
-// DefaultPath returns the per-user config path, beside the CA directory.
+// DefaultPath returns the per-user config path, beside the CA directory. When
+// a legacy directory still holds the settings (an interrupted migration), it
+// keeps using it instead of starting from defaults.
 func DefaultPath() string {
 	dir, err := os.UserConfigDir()
 	if err != nil || dir == "" {
 		dir = "."
 	}
-	return filepath.Join(dir, appDirName, "config.json")
+	current := filepath.Join(dir, appDirName, "config.json")
+	if _, err := os.Stat(current); err == nil {
+		return current
+	}
+	legacy := filepath.Join(dir, legacyAppDirName, "config.json")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return current
 }
 
 // LogDir returns the directory for runtime logs, beside the config file so

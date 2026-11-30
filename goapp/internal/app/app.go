@@ -2,10 +2,13 @@ package app
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/installca"
 	"github.com/ma-guo/ec-recorder/internal/mitm"
 	"github.com/ma-guo/ec-recorder/internal/model"
+	"github.com/ma-guo/ec-recorder/internal/rules"
 	"github.com/ma-guo/ec-recorder/internal/socks"
 	"github.com/ma-guo/ec-recorder/internal/store"
 	"github.com/ma-guo/ec-recorder/internal/sysproxy"
@@ -174,6 +178,7 @@ func (a *App) startLocked() error {
 		return nil
 	}
 	cfg := a.Config()
+	logRules(cfg)
 
 	addr := net.JoinHostPort(listenHostForBind(cfg.ListenHost), fmt.Sprint(cfg.Port))
 	p, err := mitm.New(mitm.Options{
@@ -308,6 +313,9 @@ func (a *App) applyConfig(cfg config.Config) (config.Config, error) {
 	if err := config.Save(a.cfgPath, cfg); err != nil {
 		return cfg, err
 	}
+	if !reflect.DeepEqual(old.Rules, cfg.Rules) {
+		logRules(cfg)
+	}
 	a.store.SetOutputDir(cfg.OutputDir)
 
 	needsRestart := old.Port != cfg.Port || old.ListenHost != cfg.ListenHost ||
@@ -439,7 +447,25 @@ func (a *App) startSocksLocked(cfg config.Config) {
 	a.socks = s
 }
 
+// logRules writes the effective capture rules, so the runtime log shows what
+// the proxy is filtering by.
+func logRules(cfg config.Config) {
+	r := cfg.Rules
+	log.Printf("捕获规则: enabled=%v hosts=%v urlInclude=%v urlExclude=%d项 methods=%v",
+		r.Enabled, r.Hosts, r.URLInclude, len(r.URLExclude), r.Methods)
+}
+
 func (a *App) handleRecord(rec model.Record) {
+	// The proxy filters before recording; re-checking here keeps the list,
+	// archives and uploads consistent even when the rules changed while a
+	// flow was in flight.
+	method := rec.Method
+	if strings.EqualFold(method, "WS") {
+		method = "GET"
+	}
+	if !rules.Match(a.Config().Rules, method, rec.URL, rec.Host) {
+		return
+	}
 	a.store.Add(rec)
 	if a.hook != nil {
 		a.hook.Send(rec)

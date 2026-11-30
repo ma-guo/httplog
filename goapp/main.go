@@ -345,6 +345,12 @@ func main() {
 	mygo.App.SetName("Httplog")
 	mygo.SetFrontend(sub)
 
+	// A second launch hands its command line to the running instance, so two
+	// copies never fight over the proxy port or show different settings.
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
 	if err := config.MigrateLegacyDir(); err != nil {
 		log.Printf("迁移旧配置目录失败: %v", err)
 	}
