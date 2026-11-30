@@ -93,18 +93,65 @@ var defaultRedactKeys = []string{
 	"idno", "bankcard", "mobile", "phone", "mobilephone", "tel",
 }
 
+// appDirName is the per-user directory that holds the config, CA and logs.
+const appDirName = "httplog"
+
+// legacyAppDirName was used by older builds; MigrateLegacyDir moves it once.
+const legacyAppDirName = "ec-recorder"
+
 // DefaultCADir returns the initial CA directory for this platform, kept beside
 // the configuration file:
 //
-//	macOS   ~/Library/Application Support/ec-recorder/ca
-//	Windows %AppData%\ec-recorder\ca
-//	Linux   ~/.config/ec-recorder/ca
+//	macOS   ~/Library/Application Support/httplog/ca
+//	Windows %AppData%\httplog\ca
+//	Linux   ~/.config/httplog/ca
 func DefaultCADir() string {
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-		return filepath.Join(dir, "ec-recorder", "ca")
+		return filepath.Join(dir, appDirName, "ca")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".ec-recorder", "ca")
+	return filepath.Join(home, "."+appDirName, "ca")
+}
+
+// MigrateLegacyDir renames the old "ec-recorder" user directory to "httplog"
+// on first start after the rename, so existing settings keep working. It does
+// nothing when the new directory already exists.
+func MigrateLegacyDir() error {
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" {
+		return nil
+	}
+	current := filepath.Join(dir, appDirName)
+	if _, err := os.Stat(current); err == nil {
+		return nil
+	}
+	legacy := filepath.Join(dir, legacyAppDirName)
+	if _, err := os.Stat(legacy); err != nil {
+		return nil
+	}
+	if err := os.Rename(legacy, current); err != nil {
+		return fmt.Errorf("迁移旧配置目录 %s 失败: %w", legacy, err)
+	}
+	return nil
+}
+
+// migrateLegacyCADir rewrites a CA path that still points into the old user
+// directory after MigrateLegacyDir.
+func migrateLegacyCADir(p string) string {
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" || p == "" {
+		return p
+	}
+	legacy := filepath.Join(dir, legacyAppDirName)
+	rel, err := filepath.Rel(legacy, p)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return p
+	}
+	current := filepath.Join(dir, appDirName, rel)
+	if _, err := os.Stat(current); err != nil {
+		return p
+	}
+	return current
 }
 
 // Default returns the default configuration for the current user.
@@ -144,14 +191,13 @@ func Default() Config {
 	}
 }
 
-// DefaultPath returns the per-user config path. It matches the Electron
-// build's userData directory on every platform.
+// DefaultPath returns the per-user config path, beside the CA directory.
 func DefaultPath() string {
 	dir, err := os.UserConfigDir()
 	if err != nil || dir == "" {
 		dir = "."
 	}
-	return filepath.Join(dir, "ec-recorder", "config.json")
+	return filepath.Join(dir, appDirName, "config.json")
 }
 
 // LogDir returns the directory for runtime logs, beside the config file so
@@ -174,6 +220,7 @@ func Load(path string) (Config, error) {
 		return Default(), fmt.Errorf("读取配置 %s 失败: %w", path, err)
 	}
 	normalize(&cfg)
+	cfg.SslCaDir = migrateLegacyCADir(cfg.SslCaDir)
 	return cfg, nil
 }
 

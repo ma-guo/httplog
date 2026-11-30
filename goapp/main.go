@@ -345,6 +345,10 @@ func main() {
 	mygo.App.SetName("Httplog")
 	mygo.SetFrontend(sub)
 
+	if err := config.MigrateLegacyDir(); err != nil {
+		log.Printf("迁移旧配置目录失败: %v", err)
+	}
+
 	logWriter, err := logging.Setup(config.LogDir())
 	if err != nil {
 		log.Printf("初始化运行日志失败: %v", err)

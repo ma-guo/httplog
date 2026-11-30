@@ -225,7 +225,7 @@ keytool -importcert -alias httplog -file "<CA 目录>/certs/ca.pem" \
 
 **列表性能**：内存记录使用固定容量环形缓冲，新记录写入与淘汰最旧记录都是 O(1)，十万条时也不会整表复制；`Stats` 用增量计数，列表接口只分配当前页的摘要。界面按 200 条分页渲染，翻页会重新向后端取窗口数据，因此 DOM 节点数始终有限。设置页「调试 → 生成 10 万条测试数据」可验证最坏情况，测试后用主界面「清空」移除（容量恢复为配置值）。
 
-**运行日志**：请求异常、代理启停、退出流程等写入 `~/Library/Application Support/ec-recorder/logs/httplog.log`（macOS；Windows 为 `%APPDATA%\ec-recorder\logs`）。日志只用于出错分析：文件达到 1 MB 时自动删除并重新写入，不保留历史备份，占用始终不超过约 1 MB。设置页「运行日志 → 打开日志文件夹」可直接打开目录；反馈问题时请附上该文件。
+**运行日志**：请求异常、代理启停、退出流程等写入 `~/Library/Application Support/httplog/logs/httplog.log`（macOS；Windows 为 `%APPDATA%\httplog\logs`）。日志只用于出错分析：文件达到 1 MB 时自动删除并重新写入，不保留历史备份，占用始终不超过约 1 MB。设置页「运行日志 → 打开日志文件夹」可直接打开目录；反馈问题时请附上该文件。
 
 ---
 

@@ -28,8 +28,8 @@ func TestDefaultCADir(t *testing.T) {
 	if dir == "" || !filepath.IsAbs(dir) {
 		t.Fatalf("DefaultCADir = %q，应为绝对路径", dir)
 	}
-	if !strings.Contains(dir, "ec-recorder") || filepath.Base(dir) != "ca" {
-		t.Fatalf("DefaultCADir = %q，应位于 ec-recorder 下的 ca 目录", dir)
+	if !strings.Contains(dir, "httplog") || filepath.Base(dir) != "ca" {
+		t.Fatalf("DefaultCADir = %q，应位于 httplog 下的 ca 目录", dir)
 	}
 }
 
