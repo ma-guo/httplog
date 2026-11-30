@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +49,48 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 	if want := filepath.Join(dir, "uploads"); cfg.SaveDir != want {
 		t.Errorf("saveDir = %q，期望 %q", cfg.SaveDir, want)
+	}
+}
+
+func TestLoadConfigTrustedProxies(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfig(t, dir, "bearerToken: abc123\ntrustedProxies:\n  - 10.0.0.0/8\n  - 192.168.1.10\n")
+	cfg, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.trustedNets) != 2 {
+		t.Fatalf("trustedNets = %d，期望 2", len(cfg.trustedNets))
+	}
+	if !cfg.trustedNets[0].Contains(net.ParseIP("10.1.2.3")) {
+		t.Error("10.0.0.0/8 应包含 10.1.2.3")
+	}
+	if !cfg.trustedNets[1].Contains(net.ParseIP("192.168.1.10")) {
+		t.Error("单个 IP 应作为 /32 处理")
+	}
+}
+
+func TestLoadConfigDefaultsTrustedProxies(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfig(t, dir, "bearerToken: abc123\n")
+	cfg, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.trustedNets) != 2 {
+		t.Fatalf("默认 trustedNets = %d，期望 2", len(cfg.trustedNets))
+	}
+	if !cfg.trustedNets[0].Contains(net.ParseIP("127.0.0.1")) {
+		t.Error("默认应信任 127.0.0.1")
+	}
+}
+
+func TestLoadConfigRejectsBadTrustedProxy(t *testing.T) {
+	dir := t.TempDir()
+	path := writeConfig(t, dir, "bearerToken: abc123\ntrustedProxies:\n  - not-an-ip\n")
+	_, err := loadConfig(path)
+	if err == nil || !strings.Contains(err.Error(), "trustedProxies") {
+		t.Fatalf("错误 = %v，期望包含 trustedProxies", err)
 	}
 }
 

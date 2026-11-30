@@ -42,7 +42,12 @@ func main() {
 		logger.Fatalf("创建保存目录 %s 失败: %v", cfg.SaveDir, err)
 	}
 
-	mux := newMux(&uploadHandler{token: cfg.BearerToken, dir: cfg.SaveDir, log: logger})
+	mux := newMux(&uploadHandler{
+		token:          cfg.BearerToken,
+		dir:            cfg.SaveDir,
+		log:            logger,
+		trustedProxies: cfg.trustedNets,
+	})
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),

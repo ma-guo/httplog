@@ -10,3 +10,11 @@ bearerToken: "change-me-to-a-long-random-token"
 # 日志保存目录。相对路径按本配置文件所在目录解析，支持 ~ 与 ~/xxx。
 # 目录不存在会自动创建。默认 uploads。
 saveDir: "./uploads"
+
+# 信任的反向代理地址（CIDR 或单个 IP）。只有来自这些地址的请求才会读取
+# X-Forwarded-For / X-Real-IP，其他来源直接使用 TCP 对端地址，避免伪造。
+# 留空默认信任本机回环 127.0.0.1 与 ::1。
+# nginx 在 Docker / 其他机器时，把它的网段加进来，例如 172.18.0.0/16。
+trustedProxies:
+  - 127.0.0.1/32
+  - ::1/128

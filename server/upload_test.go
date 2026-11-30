@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -230,6 +231,85 @@ func TestAuthFailureIsLogged(t *testing.T) {
 		if strings.Contains(out, secret) {
 			t.Errorf("日志泄露了 token %q:\n%s", secret, out)
 		}
+	}
+}
+
+func mustNets(t *testing.T, values ...string) []*net.IPNet {
+	t.Helper()
+	nets, err := parseTrustedProxies(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nets
+}
+
+func TestClientIP(t *testing.T) {
+	h := &uploadHandler{trustedProxies: mustNets(t, "127.0.0.1/32", "::1/128", "10.0.0.0/8")}
+
+	cases := []struct {
+		name    string
+		remote  string
+		headers map[string]string
+		want    string
+	}{
+		{"direct client", "203.0.113.7:45850", nil, "203.0.113.7"},
+		{"untrusted peer ignores forwarded", "203.0.113.7:45850", map[string]string{"X-Forwarded-For": "198.51.100.9"}, "203.0.113.7"},
+		{"forwarded single", "127.0.0.1:45850", map[string]string{"X-Forwarded-For": "198.51.100.9"}, "198.51.100.9"},
+		{"forwarded chain skips trusted", "127.0.0.1:45850", map[string]string{"X-Forwarded-For": "198.51.100.9, 10.0.0.5"}, "198.51.100.9"},
+		{"forwarded all trusted keeps leftmost", "127.0.0.1:45850", map[string]string{"X-Forwarded-For": "10.0.0.5"}, "10.0.0.5"},
+		{"x-real-ip fallback", "127.0.0.1:45850", map[string]string{"X-Real-IP": "198.51.100.9"}, "198.51.100.9"},
+		{"no headers", "127.0.0.1:45850", nil, "127.0.0.1"},
+		{"invalid remote", "not-an-address", nil, "not-an-address"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, uploadPath, nil)
+			r.RemoteAddr = tc.remote
+			for k, v := range tc.headers {
+				r.Header.Set(k, v)
+			}
+			if got := h.clientIP(r); got != tc.want {
+				t.Fatalf("clientIP = %q，期望 %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUploadLogsForwardedIP(t *testing.T) {
+	dir := t.TempDir()
+	var logs bytes.Buffer
+	h := &uploadHandler{
+		token:          "test-token",
+		dir:            dir,
+		log:            log.New(&logs, "", 0),
+		trustedProxies: mustNets(t, "127.0.0.1/32", "::1/128"),
+	}
+	ts := httptest.NewServer(newMux(h))
+	t.Cleanup(ts.Close)
+
+	body, ct := buildMultipart(t, []filePart{{"ec-2026-11-28.jsonl", "x"}}, nil)
+	req, err := http.NewRequest(http.MethodPost, ts.URL+uploadPath, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", ct)
+	req.Header.Set("Authorization", "Bearer test-token")
+	req.Header.Set("X-Forwarded-For", "198.51.100.9")
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("code=%d", resp.StatusCode)
+	}
+
+	out := logs.String()
+	if !strings.Contains(out, "from 198.51.100.9") {
+		t.Fatalf("日志未使用转发 IP:\n%s", out)
+	}
+	if strings.Contains(out, "from 127.0.0.1") {
+		t.Fatalf("日志仍显示回环地址:\n%s", out)
 	}
 }
 

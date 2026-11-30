@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path"
@@ -28,9 +29,10 @@ const (
 // with a filename is stored in dir; parts without a filename (regular form
 // fields) are ignored.
 type uploadHandler struct {
-	token string
-	dir   string
-	log   *log.Logger
+	token          string
+	dir            string
+	log            *log.Logger
+	trustedProxies []*net.IPNet
 }
 
 func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,10 +41,11 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "只接受 POST", http.StatusMethodNotAllowed)
 		return
 	}
+	remote := h.clientIP(r)
 	if header := r.Header.Get("Authorization"); !validBearer(header, h.token) {
 		// Record the failure without ever writing the supplied credentials.
 		h.log.Printf("认证失败：%s from %s（%s %s）",
-			authFailureReason(header), r.RemoteAddr, r.Method, r.URL.Path)
+			authFailureReason(header), remote, r.Method, r.URL.Path)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="httplog"`)
 		http.Error(w, "未授权：Bearer token 不匹配", http.StatusUnauthorized)
 		return
@@ -75,7 +78,7 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			rollback()
-			h.log.Printf("读取上传内容失败 from %s: %v", r.RemoteAddr, err)
+			h.log.Printf("读取上传内容失败 from %s: %v", remote, err)
 			writeBodyError(w, err)
 			return
 		}
@@ -91,7 +94,7 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			part.Close()
 			rollback()
-			h.log.Printf("保存 %q 失败 from %s: %v", rawName, r.RemoteAddr, err)
+			h.log.Printf("保存 %q 失败 from %s: %v", rawName, remote, err)
 			http.Error(w, "保存文件失败", http.StatusInternalServerError)
 			return
 		}
@@ -105,7 +108,7 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = os.Remove(filepath.Join(h.dir, finalName))
 			rollback()
-			h.log.Printf("写入 %s 失败 from %s: %v", finalName, r.RemoteAddr, copyErr)
+			h.log.Printf("写入 %s 失败 from %s: %v", finalName, remote, copyErr)
 			writeBodyError(w, copyErr)
 			return
 		}
@@ -124,11 +127,62 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.log.Printf("接收 %d 个文件 %s（重名改名 %d 个）from %s，用时 %.1f ms",
-		parts, formatBytes(total), renamed, r.RemoteAddr, float64(time.Since(start).Microseconds())/1000)
+		parts, formatBytes(total), renamed, remote, float64(time.Since(start).Microseconds())/1000)
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, "success")
+}
+
+// clientIP returns the caller's address. Headers are only honored when the
+// direct peer is a configured proxy; otherwise anyone could spoof them.
+//
+// X-Forwarded-For is read from right to left: the rightmost entries are the
+// proxies that appended to it, and the first address that is not itself a
+// trusted proxy is the client.
+func (h *uploadHandler) clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer := net.ParseIP(strings.TrimSpace(host))
+	if peer == nil {
+		return r.RemoteAddr
+	}
+	if !h.isTrustedProxy(peer) {
+		return peer.String()
+	}
+
+	var leftmost string
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		parts := strings.Split(forwarded, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			ip := net.ParseIP(strings.TrimSpace(parts[i]))
+			if ip == nil {
+				continue
+			}
+			leftmost = ip.String()
+			if !h.isTrustedProxy(ip) {
+				return ip.String()
+			}
+		}
+	}
+	if leftmost != "" {
+		return leftmost
+	}
+	if realIP := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); realIP != nil {
+		return realIP.String()
+	}
+	return peer.String()
+}
+
+func (h *uploadHandler) isTrustedProxy(ip net.IP) bool {
+	for _, network := range h.trustedProxies {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // validBearer compares the Authorization header with the configured token in

@@ -65,6 +65,9 @@ chmod +x httplog-server-linux-amd64
 port: 9000
 bearerToken: "change-me-to-a-long-random-token"
 saveDir: "./uploads"
+trustedProxies:
+  - 127.0.0.1/32
+  - ::1/128
 ```
 
 | 字段 | 必填 | 默认 | 说明 |
@@ -72,6 +75,7 @@ saveDir: "./uploads"
 | `port` | 否 | `9000` | 监听端口，监听所有网卡 |
 | `bearerToken` | 是 | — | 上报认证 token，不能包含空白字符；留空会拒绝启动 |
 | `saveDir` | 否 | `uploads` | 保存目录；相对路径按**配置文件所在目录**解析，支持 `~` 与 `~/xxx` |
+| `trustedProxies` | 否 | `127.0.0.1/32`、`::1/128` | 信任的反向代理地址，支持 CIDR 与单个 IP |
 
 未知配置项会直接报错，避免拼写错误被静默忽略。
 
@@ -138,11 +142,21 @@ server {
         proxy_pass http://127.0.0.1:9000;
         proxy_read_timeout 300s;
         proxy_request_buffering off;   # 可选：大文件直接透传
+
+        # 让服务日志记录真实客户端 IP
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 }
 ```
 
 - 本服务自身的请求体上限是 1 GiB；超过这个值才会由服务返回 413。
+- **真实 IP**：服务默认信任本机回环代理，所以 nginx 与上报服务在同一台机器时，
+  上面的 `X-Real-IP` / `X-Forwarded-For` 配置后日志会显示客户端公网 IP，而不是
+  `127.0.0.1`。如果 nginx 在 Docker 或其他机器，把它的地址或网段加入
+  `trustedProxies`，例如 `172.18.0.0/16`。
+- 只有来自 `trustedProxies` 的请求才会读取转发头；其他来源直接使用 TCP 对端地址，
+  防止客户端伪造 `X-Forwarded-For`。
 - 保存目录建议单独挂盘，并限制系统用户权限；日志里可能包含 Cookie、Token
   （取决于 Httplog 的脱敏设置），注意访问控制。
 - systemd 示例：

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,11 +14,20 @@ import (
 
 const defaultPort = 9000
 
+// defaultTrustedProxies trusts a reverse proxy on the same machine, which is
+// where nginx and Caddy usually sit. Only requests from these addresses may
+// supply X-Forwarded-For / X-Real-IP.
+var defaultTrustedProxies = []string{"127.0.0.1/32", "::1/128"}
+
 // config is the YAML configuration of the upload receiver.
 type config struct {
-	Port        int    `yaml:"port"`
-	BearerToken string `yaml:"bearerToken"`
-	SaveDir     string `yaml:"saveDir"`
+	Port           int      `yaml:"port"`
+	BearerToken    string   `yaml:"bearerToken"`
+	SaveDir        string   `yaml:"saveDir"`
+	TrustedProxies []string `yaml:"trustedProxies"`
+
+	// trustedNets is the parsed form of TrustedProxies, built by loadConfig.
+	trustedNets []*net.IPNet
 }
 
 // loadConfig reads and validates the YAML config. A relative saveDir is
@@ -69,7 +79,48 @@ func loadConfig(path string) (config, error) {
 	}
 	cfg.SaveDir = absDir
 
+	trusted := cfg.TrustedProxies
+	if len(trusted) == 0 {
+		trusted = defaultTrustedProxies
+	}
+	cfg.trustedNets, err = parseTrustedProxies(trusted)
+	if err != nil {
+		return config{}, err
+	}
+
 	return cfg, nil
+}
+
+// parseTrustedProxies accepts CIDRs and bare IP addresses. A bare address is
+// treated as a single-host network.
+func parseTrustedProxies(values []string) ([]*net.IPNet, error) {
+	nets := make([]*net.IPNet, 0, len(values))
+	for _, raw := range values {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		if !strings.Contains(value, "/") {
+			ip := net.ParseIP(value)
+			if ip == nil {
+				return nil, fmt.Errorf("trustedProxies 中的 %q 不是有效的 IP 或 CIDR", raw)
+			}
+			if ip.To4() != nil {
+				value += "/32"
+			} else {
+				value += "/128"
+			}
+		}
+		_, ipNet, err := net.ParseCIDR(value)
+		if err != nil {
+			return nil, fmt.Errorf("trustedProxies 中的 %q 不是有效的 CIDR: %w", raw, err)
+		}
+		nets = append(nets, ipNet)
+	}
+	if len(nets) == 0 {
+		return nil, errors.New("trustedProxies 不能为空：留空表示信任本机回环代理")
+	}
+	return nets, nil
 }
 
 func expandHome(p string) string {
