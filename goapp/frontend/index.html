@@ -290,6 +290,7 @@
           <button id="installCaBtn" class="btn">安装 CA 证书</button>
           <button id="revealCaBtn" class="btn ghost">打开 CA 目录</button>
         </div>
+        <p id="caTrustHint" class="hint"></p>
 
         <ol class="steps">
           <li>装完 CA 后，让目标客户端走本代理：<br /><code>目标.exe --proxy-server=127.0.0.1:&lt;端口&gt; --disable-quic</code></li>

@@ -12,12 +12,47 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/sirupsen/logrus"
 )
 
 const defaultMaxBytes = 1 << 20 // 1 MiB
+
+// tlsRejects counts how many times a client aborted a TLS handshake with an
+// alert such as "unknown certificate". That is the fingerprint of a target app
+// that does not trust the MITM root: the app reports its own network error and
+// the capture list stays empty for that host, which is hard to diagnose from
+// the UI. The counter is surfaced in Status so the UI can say so explicitly.
+var tlsRejects atomic.Int64
+
+// TLSRejects returns the number of client-side certificate rejections seen
+// since the log was opened.
+func TLSRejects() int64 { return tlsRejects.Load() }
+
+// rejectHook watches the proxy kernel's TLS handshake logs. go-mitmproxy logs
+// client alerts as "remote error: tls: ..." from Proxy.attacker.httpsTlsDial.
+type rejectHook struct{}
+
+func (rejectHook) Levels() []logrus.Level { return logrus.AllLevels }
+
+func (rejectHook) Fire(e *logrus.Entry) error {
+	msg := e.Message
+	if !strings.Contains(msg, "remote error: tls:") &&
+		!strings.Contains(msg, "unknown certificate authority") &&
+		!strings.Contains(msg, "bad certificate") {
+		return nil
+	}
+	// A server-side alert during our own upstream handshake is logged from a
+	// different component; only count alerts raised by the client.
+	if in, _ := e.Data["in"].(string); in != "" && in != "Proxy.attacker.httpsTlsDial" {
+		return nil
+	}
+	tlsRejects.Add(1)
+	return nil
+}
 
 // Writer is a size-capped file writer safe for concurrent use.
 type Writer struct {
@@ -53,6 +88,8 @@ func Setup(dir string) (*Writer, error) {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	logrus.SetOutput(out)
 	logrus.SetFormatter(&logrus.TextFormatter{DisableColors: true, FullTimestamp: true})
+	tlsRejects.Store(0)
+	logrus.AddHook(rejectHook{})
 	return w, nil
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/caserver"
 	"github.com/ma-guo/ec-recorder/internal/config"
 	"github.com/ma-guo/ec-recorder/internal/installca"
+	"github.com/ma-guo/ec-recorder/internal/logging"
 	"github.com/ma-guo/ec-recorder/internal/mitm"
 	"github.com/ma-guo/ec-recorder/internal/model"
 	"github.com/ma-guo/ec-recorder/internal/rules"
@@ -48,6 +49,12 @@ type App struct {
 	OnUpload  func(model.UploadStatus)
 	OnWebhook func(model.WebhookStatus)
 	OnClear   func()
+
+	caTrustMu    sync.Mutex
+	caTrustPath  string
+	caTrusted    bool
+	caTrustKnown bool
+	caTrustAt    time.Time
 }
 
 // New loads configuration from cfgPath.
@@ -137,6 +144,10 @@ func (a *App) Status() model.Status {
 		SystemProxy: a.sys.Enabled(), SocksRunning: socksOn, SocksPort: cfg.SocksPort,
 		Transparent: cfg.TransparentEnabled, ListenHost: cfg.ListenHost,
 		Platform: config.PlatformName(), ConfigPath: a.cfgPath, OutputDir: cfg.OutputDir,
+		TLSRejects: logging.TLSRejects(),
+	}
+	if caPath != "" {
+		st.CaTrusted, st.CaTrustKnown = a.caTrust(caPath)
 	}
 	if running {
 		st.InterfaceAddr = firstIPv4()
@@ -158,6 +169,20 @@ func (a *App) notifyStatus() {
 	if a.OnStatus != nil {
 		a.OnStatus(a.Status())
 	}
+}
+
+// caTrust reports whether the CA is trusted by the OS user store. The answer is
+// cached briefly because the UI polls Status, and on macOS the check spawns a
+// `security` process.
+func (a *App) caTrust(caPath string) (bool, bool) {
+	a.caTrustMu.Lock()
+	defer a.caTrustMu.Unlock()
+	if a.caTrustPath == caPath && time.Since(a.caTrustAt) < 30*time.Second {
+		return a.caTrusted, a.caTrustKnown
+	}
+	trusted, known := installca.Trusted(caPath)
+	a.caTrustPath, a.caTrusted, a.caTrustKnown, a.caTrustAt = caPath, trusted, known, time.Now()
+	return trusted, known
 }
 
 // Start starts the MITM proxy and optional services. When the configuration
@@ -488,6 +513,9 @@ func (a *App) InstallCA() model.InstallResult {
 		}
 	}
 	res := installca.Install(caPath)
+	a.caTrustMu.Lock()
+	a.caTrustAt = time.Time{}
+	a.caTrustMu.Unlock()
 	return model.InstallResult{OK: res.OK, Message: res.Message}
 }
 

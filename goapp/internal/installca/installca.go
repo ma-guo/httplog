@@ -1,12 +1,15 @@
+// Package installca trusts the generated MITM root certificate so the target
+// application accepts the intercepted TLS connections. Each platform installs
+// into that platform's user trust store and then re-reads the store to confirm
+// the certificate is really there, because a silent failure here looks like a
+// broken target app ("网络错误", blank pages) rather than a proxy error.
 package installca
 
 import (
-	"bytes"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"os"
-	"os/exec"
-	"runtime"
-	"strings"
 )
 
 // Result reports what happened.
@@ -21,87 +24,42 @@ func Install(caPath string) Result {
 	if caPath == "" {
 		return Result{OK: false, Message: "CA 证书尚未生成，请先启动代理。"}
 	}
-	switch {
-	case isDarwin():
-		return installDarwin(caPath)
-	case isWindows():
-		return installWindows(caPath)
-	default:
-		return installLinux(caPath)
+	if _, err := os.Stat(caPath); err != nil {
+		return Result{OK: false, Message: "找不到 CA 文件：" + caPath}
 	}
+	res := platformInstall(caPath)
+	if !res.OK {
+		return res
+	}
+	if trusted, known := Trusted(caPath); known && !trusted {
+		return Result{OK: false, Message: res.Message + "，但在证书库里没有查到该证书。请手动双击导入：" + caPath}
+	}
+	return res
 }
 
-func installDarwin(caPath string) Result {
-	out, _ := run("security", "default-keychain", "-d", "user")
-	keychain := strings.TrimSpace(strings.Trim(strings.TrimSpace(out), `"`))
-	if keychain == "" {
-		if home, e := os.UserHomeDir(); e == nil {
-			keychain = home + "/Library/Keychains/login.keychain-db"
-		}
+// Trusted reports whether caPath is currently trusted by the OS user store.
+// known is false on platforms where the check is not implemented, so callers
+// can avoid showing a misleading "未信任" badge.
+func Trusted(caPath string) (trusted, known bool) {
+	if caPath == "" {
+		return false, false
 	}
-	if _, err := run("security", "add-trusted-cert", "-r", "trustRoot", "-k", keychain, caPath); err == nil {
-		return Result{OK: true, Message: "CA 已加入登录钥匙串（受信任根证书）。重启目标应用后生效。"}
-	}
-
-	apple := fmt.Sprintf(`do shell script "/usr/bin/security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain " & quoted form of %s with administrator privileges`, appleQuote(caPath))
-	cmd := exec.Command("/usr/bin/osascript", "-")
-	cmd.Stdin = strings.NewReader(apple)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return Result{OK: false, Message: "CA 安装失败：" + msg}
-	}
-	return Result{OK: true, Message: "CA 已加入系统钥匙串。重启目标应用后生效。"}
+	return trustStatus(caPath)
 }
 
-func installWindows(caPath string) Result {
-	if _, err := run("certutil", "-addstore", "-f", "-user", "Root", caPath); err == nil {
-		return Result{OK: true, Message: "CA 已加入当前用户的受信任根证书库。重启目标应用后生效。"}
-	}
-	ps := fmt.Sprintf(`Start-Process -FilePath 'certutil.exe' -ArgumentList @('-addstore','-f','Root','%s') -Verb RunAs -Wait`, strings.ReplaceAll(caPath, "'", "''"))
-	if _, err := run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps); err != nil {
-		return Result{OK: false, Message: "CA 安装失败：" + err.Error()}
-	}
-	return Result{OK: true, Message: "CA 已加入本机受信任根证书库。重启目标应用后生效。"}
-}
-
-func installLinux(caPath string) Result {
-	const dst = "/usr/local/share/ca-certificates/httplog.crt"
-	var err error
-	if _, e := exec.LookPath("pkexec"); e == nil {
-		_, err = run("pkexec", "sh", "-c", fmt.Sprintf("cp %q %s && update-ca-certificates", caPath, dst))
-	} else {
-		_, err = run("sudo", "-n", "sh", "-c", fmt.Sprintf("cp %q %s && update-ca-certificates", caPath, dst))
-	}
+// readCertDER parses the PEM (or raw DER) root certificate at path.
+func readCertDER(path string) ([]byte, *x509.Certificate, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return Result{OK: false, Message: "CA 安装失败：" + err.Error() + "\n可手动执行： sudo cp " + caPath + " " + dst + " && sudo update-ca-certificates"}
+		return nil, nil, err
 	}
-	return Result{OK: true, Message: "CA 已加入系统信任库。重启目标应用后生效。"}
-}
-
-func isDarwin() bool  { return runtime.GOOS == "darwin" }
-func isWindows() bool { return runtime.GOOS == "windows" }
-
-func run(name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
-	var out, errb bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errb
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(errb.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return out.String(), fmt.Errorf("%s", msg)
+	der := data
+	if blk, _ := pem.Decode(data); blk != nil {
+		der = blk.Bytes
 	}
-	return out.String(), nil
-}
-
-func appleQuote(s string) string {
-	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, nil, fmt.Errorf("解析 CA 证书失败: %w", err)
+	}
+	return der, cert, nil
 }

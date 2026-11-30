@@ -124,6 +124,8 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   .layout.detail-open { grid-template-columns: minmax(0, 1fr) 320px; }
 }
 .hint { margin: 0 0 10px; font-size: 11.5px; color: var(--fg-faint); }
+.hint.warn { color: #ffc9ce; }
+.hint.ok { color: #9fe3c3; }
 .steps { margin: 0; padding-left: 18px; font-size: 12px; color: var(--fg-dim); }
 .steps li { margin-bottom: 7px; }
 .steps code {

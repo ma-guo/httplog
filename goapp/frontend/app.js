@@ -424,6 +424,7 @@ function renderStatus(s) {
     let meta = `${s.host || '127.0.0.1'}:${s.port}`;
     if (s.pending) meta += ` · 待完成 ${s.pending}`;
     if (s.socksRunning) meta += ` · SOCKS ${s.socksPort}`;
+    if (s.tlsRejects) meta += ` · ${s.tlsRejects} 次客户端拒绝证书`;
     if (s.error) meta += ` · ${s.error}`;
     $('statusMeta').textContent = meta;
     btn.textContent = '停止代理';
@@ -436,6 +437,24 @@ function renderStatus(s) {
     btn.classList.add('primary');
   }
   $('installCaBtn').disabled = !s.caReady;
+
+  const caHint = $('caTrustHint');
+  if (caHint) {
+    const notes = [];
+    caHint.className = 'hint';
+    if (s.caTrustKnown) {
+      notes.push(s.caTrusted ? '证书状态：已在系统受信任根证书库中。' : '证书状态：未在系统受信任根证书库中找到。');
+      if (!s.caTrusted) caHint.className = 'hint warn';
+    }
+    if (s.tlsRejects) {
+      notes.push(`已检测到 ${s.tlsRejects} 次客户端拒绝证书（目标程序不信任本应用的 CA），这类 HTTPS 抓不到数据，目标程序自己也会报网络错误。请点「安装 CA 证书」，然后完全退出目标程序再启动。`);
+      caHint.className = 'hint warn';
+    }
+    if (!notes.length) {
+      notes.push('HTTPS / WSS 需要目标程序信任上方 CA；安装后请完全退出目标程序再启动。');
+    }
+    caHint.textContent = notes.join(' ');
+  }
   $('sysProxyInput').checked = !!s.systemProxy;
   $('socksInput').checked = !!(state.config && state.config.socksEnabled);
 

@@ -100,11 +100,17 @@ type Stats struct {
 
 // Status is the proxy/app status sent to the UI.
 type Status struct {
-	Running       bool   `json:"running"`
-	Port          int    `json:"port"`
-	Host          string `json:"host"`
-	CaPath        string `json:"caPath"`
-	CaReady       bool   `json:"caReady"`
+	Running      bool   `json:"running"`
+	Port         int    `json:"port"`
+	Host         string `json:"host"`
+	CaPath       string `json:"caPath"`
+	CaReady      bool   `json:"caReady"`
+	CaTrusted    bool   `json:"caTrusted"`
+	CaTrustKnown bool   `json:"caTrustKnown"`
+	// TLSRejects counts client-side "unknown certificate" alerts. A non-zero
+	// value means the target app does not trust the CA, so every HTTPS request
+	// fails inside the app even though the proxy is healthy.
+	TLSRejects    int64  `json:"tlsRejects"`
 	Error         string `json:"error,omitempty"`
 	Pending       int    `json:"pending"`
 	SystemProxy   bool   `json:"systemProxy"`
