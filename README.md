@@ -1,10 +1,9 @@
 # Httplog
 
-本地中间人（MITM）抓包工具：把客户端（销售易 EC 等）的 **HTTP / HTTPS / WebSocket** 流量按域名规则记录下来，做敏感字段脱敏、实时展示，并导出 JSONL / HAR。
+通用的本地中间人（MITM）抓包工具：把任意客户端的 **HTTP / HTTPS / WebSocket** 流量按域名规则记录下来，做敏感字段脱敏、实时展示，并导出 JSONL / HAR。
 
-新版实现使用 **Go + [MyGo](https://github.com/egoist/mygo)** 桌面框架，抓包内核是
-[`go-mitmproxy`](https://github.com/lqqyt2423/go-mitmproxy)。Electron 版本已停止维护，旧代码保留在
-`src/`、`scripts/` 中供参考，不再作为入口。
+使用 **Go + [MyGo](https://github.com/egoist/mygo)** 桌面框架，抓包内核是
+[`go-mitmproxy`](https://github.com/lqqyt2423/go-mitmproxy)，界面为原生 HTML/CSS/JS。
 
 ---
 
@@ -37,8 +36,8 @@
 
 ```bash
 cd goapp
-go build -o ec-recorder .
-./ec-recorder
+go build -o httplog .
+./httplog
 ```
 
 首次启动会自动在 `127.0.0.1:8899` 启动代理，配置文件写入：
@@ -49,7 +48,7 @@ go build -o ec-recorder .
 | Windows | `%AppData%\ec-recorder\config.json` |
 | Linux | `~/.config/ec-recorder/config.json` |
 
-默认输出目录：`~/ECRecorder/captures/`。CA 目录按平台初始化，可在设置页「证书与接入 → 切换位置」修改：
+默认输出目录：`~/Httplog/captures/`。CA 目录按平台初始化，可在设置页「证书与接入 → 切换位置」修改：
 
 | 平台 | 默认 CA 目录 |
 |---|---|
@@ -89,11 +88,11 @@ macOS / Windows 修改系统代理需要管理员授权；首次接管和恢复�
 
 ```bash
 # macOS
-"/Applications/EC.app/Contents/MacOS/EC" \
+"/Applications/<目标程序>.app/Contents/MacOS/<目标程序>" \
   --proxy-server=127.0.0.1:8899 --disable-quic
 
 # Windows PowerShell
-& "C:\Program Files (x86)\EC\EC.exe" --proxy-server=127.0.0.1:8899 --disable-quic
+& "C:\Program Files\<目标程序>\<目标程序>.exe" --proxy-server=127.0.0.1:8899 --disable-quic
 ```
 
 `--disable-quic` 必加：Chromium 默认不会用用户安装的 CA 完成 QUIC 握手。
@@ -138,7 +137,7 @@ Java：`-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=8899`，并把 CA 导入 J
 
 ## 输出
 
-- `~/ECRecorder/captures/ec-YYYY-MM-DD.jsonl`：每行一条完整记录。单文件写到 5 MB 会轮转到 `ec-YYYY-MM-DD-1.jsonl`，避免日志文件过大。
+- `~/Httplog/captures/ec-YYYY-MM-DD.jsonl`：每行一条完整记录。单文件写到 5 MB 会轮转到 `ec-YYYY-MM-DD-1.jsonl`，避免日志文件过大。
 - 界面「导出 JSONL / HAR」会把当前内存中的记录写到同目录，并返回文件路径。
 - HAR 为 1.2 格式，含请求/响应头、Body、耗时、WebSocket 作为普通记录（消息在 `wsMessages` 字段）。
 
@@ -211,8 +210,7 @@ goapp/
     installca/         各平台安装受信任根证书
     caserver/          CA 下载页、/ca.pem、/proxy.pac、/health
     socks/             SOCKS5 入口（TLS/HTTP 经本地代理）
-src/                  旧 Electron 实现（已弃用，保留参考）
-scripts/              旧 Electron 的 CA 安装脚本
+server/                日志上报接收服务（可独立部署）
 ```
 
 ### 实现要点
@@ -251,9 +249,3 @@ A：不会整表渲染：内存是环形缓冲，界面每次只取 200 条分�
 
 **Q：程序出问题去哪里看日志**
 A：设置页「运行日志」点「打开日志文件夹」，查看 `httplog.log`；请求异常、代理启停和退出流程都会写进去。
-
----
-
-## 旧版（Electron）
-
-`src/` 下的 Electron 实现仍可使用（`npm start`、`npm test`），但不再新增功能。新版与旧版共享配置字段，旧的 `config.json` 可直接读取。

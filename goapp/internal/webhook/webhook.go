@@ -23,7 +23,7 @@ const (
 	queueSize      = 256
 	maxInflight    = 16
 	requestTimeout = 30 * time.Second
-	userAgent      = "ec-recorder/0.2.0"
+	userAgent      = "httplog/0.1.4"
 )
 
 // Options wires the sender to the application configuration.

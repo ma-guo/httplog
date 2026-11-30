@@ -734,12 +734,12 @@ func toHAR(records []model.Record) harLog {
 			},
 			Cache:   struct{}{},
 			Timings: harTimings{Wait: r.DurationMs},
-			Source:  "ec-recorder",
+			Source:  "Httplog",
 		})
 	}
 	return harLog{Log: harRoot{
 		Version: "1.2",
-		Creator: harCreator{Name: "ec-recorder", Version: "0.2.0"},
+		Creator: harCreator{Name: "Httplog", Version: "0.1.4"},
 		Entries: entries,
 	}}
 }

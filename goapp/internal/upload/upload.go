@@ -33,7 +33,7 @@ const (
 	// singleUploadThreshold isolates big archives: anything larger is sent in
 	// its own POST so one slow file cannot hold up the rest of the backlog.
 	singleUploadThreshold = 1 << 20 // 1 MiB
-	userAgent             = "ec-recorder/0.2.0"
+	userAgent             = "httplog/0.1.4"
 )
 
 // Options wires the reporter to the capture store.

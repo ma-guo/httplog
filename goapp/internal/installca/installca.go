@@ -71,7 +71,7 @@ func installWindows(caPath string) Result {
 }
 
 func installLinux(caPath string) Result {
-	const dst = "/usr/local/share/ca-certificates/ec-recorder.crt"
+	const dst = "/usr/local/share/ca-certificates/httplog.crt"
 	var err error
 	if _, e := exec.LookPath("pkexec"); e == nil {
 		_, err = run("pkexec", "sh", "-c", fmt.Sprintf("cp %q %s && update-ca-certificates", caPath, dst))

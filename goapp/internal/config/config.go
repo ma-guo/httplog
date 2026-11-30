@@ -115,7 +115,7 @@ func Default() Config {
 		ListenHost:         "127.0.0.1",
 		AutoStart:          true,
 		SslCaDir:           DefaultCADir(),
-		OutputDir:          filepath.Join(home, "ECRecorder", "captures"),
+		OutputDir:          filepath.Join(home, "Httplog", "captures"),
 		MaxRecordsInMemory: 2000,
 		SystemProxyOnStart: false,
 		CaServerEnabled:    true,
@@ -274,7 +274,7 @@ func normalize(c *Config) {
 	}
 	if c.OutputDir == "" {
 		home, _ := os.UserHomeDir()
-		c.OutputDir = filepath.Join(home, "ECRecorder", "captures")
+		c.OutputDir = filepath.Join(home, "Httplog", "captures")
 	}
 	if c.SslCaDir == "" {
 		c.SslCaDir = DefaultCADir()

@@ -79,7 +79,7 @@ func (s *Server) cert(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-pem-file")
-	w.Header().Set("Content-Disposition", `attachment; filename="ec-recorder-ca.pem"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="httplog-ca.pem"`)
 	_, _ = w.Write(data)
 }
 

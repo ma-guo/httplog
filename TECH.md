@@ -13,8 +13,8 @@ Httplog 只在本地起代理，**不会主动改写目标程序的网络栈**�
 
 ```bash
 cd goapp
-go build -o ec-recorder .
-./ec-recorder
+go build -o httplog .
+./httplog
 ```
 
 界面顶栏显示「代理运行中 127.0.0.1:8899」即可。终端确认：
@@ -91,11 +91,11 @@ Chromium / Electron 应用：
 
 ```bash
 # macOS
-"/Applications/EC.app/Contents/MacOS/EC" \
+"/Applications/<目标程序>.app/Contents/MacOS/<目标程序>" \
   --proxy-server=127.0.0.1:8899 --disable-quic
 
 # Windows PowerShell
-& "C:\Program Files (x86)\EC\EC.exe" --proxy-server=127.0.0.1:8899 --disable-quic
+& "C:\Program Files\<目标程序>\<目标程序>.exe" --proxy-server=127.0.0.1:8899 --disable-quic
 ```
 
 - `--proxy-server`：优先级最高，能覆盖代码里的 `session.setProxy()`。
@@ -157,7 +157,7 @@ Java：
 
 ```bash
 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=8899
-keytool -importcert -alias ec-recorder -file "<CA 目录>/certs/ca.pem" \
+keytool -importcert -alias httplog -file "<CA 目录>/certs/ca.pem" \
   -keystore "$JAVA_HOME/lib/security/cacerts"
 ```
 
@@ -231,6 +231,6 @@ keytool -importcert -alias ec-recorder -file "<CA 目录>/certs/ca.pem" \
 
 ## 数据与隐私
 
-- 记录只写在本机：`~/ECRecorder/captures/ec-YYYY-MM-DD.jsonl`。
+- 记录只写在本机：`~/Httplog/captures/ec-YYYY-MM-DD.jsonl`。
 - 默认开启脱敏，但**脱敏只处理字段名命中的值**；自定义字段请在「设置 → 敏感字段」补充。
 - 导出的 HAR / JSONL 可能包含个人信息，分享前请确认。

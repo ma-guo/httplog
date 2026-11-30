@@ -122,7 +122,7 @@ func writeRestore(b *strings.Builder, svc string, secure bool, ep Endpoint) {
 
 // runAdminScript writes script and runs it through one authorization prompt.
 func runAdminScript(script string) error {
-	f, err := os.CreateTemp("", "ec-recorder-proxy-*.sh")
+	f, err := os.CreateTemp("", "httplog-proxy-*.sh")
 	if err != nil {
 		return err
 	}

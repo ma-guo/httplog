@@ -123,4 +123,3 @@ func notifyWinINet() {
 	_, _, _ = proc.Call(0, internetOptionSettingsChanged, 0, 0)
 	_, _, _ = proc.Call(0, internetOptionRefresh, 0, 0)
 }
-

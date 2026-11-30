@@ -164,7 +164,7 @@
     <label class="field">
       <span class="lbl">日志目录</span>
       <div class="link-row">
-        <code>~/Library/Application Support/ec-recorder/logs</code>
+        <code>~/Library/Application Support/httplog/logs</code>
         <button class="btn sm ghost" data-dc-id="btn-open-logs">打开</button>
       </div>
     </label>
@@ -262,7 +262,7 @@ tel</textarea>
     <label class="field">
       <span class="lbl">根证书路径</span>
       <div class="link-row">
-        <code>~/.ec-recorder/ca/ec-recorder-ca.pem</code>
+        <code>~/Library/Application Support/httplog/ca/certs/ca.pem</code>
         <button class="btn sm ghost">复制</button>
       </div>
     </label>
@@ -340,7 +340,7 @@ tel</textarea>
 Host: collector.example.com
 Content-Type: multipart/form-data; boundary=----httplog
 Authorization: Bearer &lt;token&gt;
-User-Agent: ec-recorder/0.2.0
+User-Agent: httplog/0.1.4
 
 ------httplog
 Content-Disposition: form-data; name="files"; filename="ec-2026-11-28.jsonl"

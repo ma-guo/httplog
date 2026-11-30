@@ -349,7 +349,7 @@
 Host: collector.example.com
 Content-Type: multipart/form-data; boundary=----httplog
 Authorization: Bearer &lt;token&gt;
-User-Agent: ec-recorder/0.2.0
+User-Agent: httplog/0.1.4
 
 ------httplog
 Content-Disposition: form-data; name="files"; filename="ec-2026-11-28.jsonl"
@@ -393,7 +393,7 @@ success</pre>
         <div class="grid-2">
           <label class="field">
             <span>Hook 地址</span>
-            <input id="webhookUrlInput" type="text" spellcheck="false" placeholder="https://hooks.example.com/ec-recorder" />
+            <input id="webhookUrlInput" type="text" spellcheck="false" placeholder="https://hooks.example.com/httplog" />
           </label>
           <label class="field">
             <span>认证信息（可选，写入 Authorization: Bearer …）</span>
