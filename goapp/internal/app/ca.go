@@ -19,7 +19,9 @@ var caFiles = []string{
 	"mitmproxy-ca.p12",
 	"mitmproxy-ca-cert.p12",
 	"ca.pem",
+	"ca.cer",
 	filepath.Join("certs", "ca.pem"),
+	filepath.Join("certs", "ca.cer"),
 }
 
 // SetCADir switches the CA directory. Existing CA files are copied to the new

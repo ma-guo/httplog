@@ -155,7 +155,7 @@
 
         <div class="field row">
           <label class="switch"><input type="checkbox" id="lanInput" /><span>允许局域网设备连接（0.0.0.0）</span></label>
-          <label class="switch"><input type="checkbox" id="socksInput" /><span>启用 SOCKS5 入口</span></label>
+          <label class="switch"><input type="checkbox" id="socksInput" /><span>启用独立 SOCKS5 入口（主端口已自动识别 SOCKS5）</span></label>
           <label class="switch"><input type="checkbox" id="caServerInput" /><span>提供 CA 下载页 / PAC</span></label>
         </div>
 
@@ -286,6 +286,14 @@
           </div>
         </label>
 
+        <label class="field">
+          <span>Windows 手动导入用（.cer）</span>
+          <div class="link-row">
+            <code id="caCerPathText">—</code>
+            <button id="copyCaCerPathBtn" class="btn small ghost">复制</button>
+          </div>
+        </label>
+
         <div class="btn-row">
           <button id="installCaBtn" class="btn">安装 CA 证书</button>
           <button id="revealCaBtn" class="btn ghost">打开 CA 目录</button>
@@ -295,6 +303,7 @@
         <ol class="steps">
           <li>装完 CA 后，让目标客户端走本代理：<br /><code>目标.exe --proxy-server=127.0.0.1:&lt;端口&gt; --disable-quic</code></li>
           <li>若客户端走 Node 网络栈，再加环境变量：<br /><code>NODE_EXTRA_CA_CERTS=&lt;CA 路径&gt;</code></li>
+          <li>非 443 / 8443 端口的 CONNECT（IM、数据库、文件传输等私有协议）会按原始 TCP 直通，不解密也不记录，只在运行日志里留一行「直通 …」。</li>
           <li>手机 / 其他电脑：打开上面的 CA 下载页装证书，再把代理指向本机。</li>
         </ol>
       </section>

@@ -1,7 +1,8 @@
 captures/
 *.log
 .DS_Store
-
+node_modules
+exe/
 # Go build output
 goapp/httplog
 goapp/httplog.exe

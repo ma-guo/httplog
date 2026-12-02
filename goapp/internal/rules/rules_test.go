@@ -77,3 +77,21 @@ func TestMatch(t *testing.T) {
 		t.Fatal("* should match deep subdomains")
 	}
 }
+
+func TestHostsMatchIgnoresMethodAndPathFilters(t *testing.T) {
+	r := config.Rules{Enabled: true, Hosts: []string{"crmsvc.workec.com", "*.ecqun.com"}, Methods: []string{"GET"}}
+	if !HostsMatch(r, "crmsvc.workec.com:443") {
+		t.Fatal("exact host with port should match")
+	}
+	if !HostsMatch(r, "im1.ecqun.com:443") {
+		t.Fatal("wildcard host should match")
+	}
+	if HostsMatch(r, "html.workec.com:443") {
+		t.Fatal("host outside the list should not match")
+	}
+	off := r
+	off.Enabled = false
+	if HostsMatch(off, "crmsvc.workec.com:443") {
+		t.Fatal("disabled rules should not match")
+	}
+}

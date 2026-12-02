@@ -3,11 +3,14 @@ package store
 import (
 	"bufio"
 	"encoding/json"
+	jsontext "encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ma-guo/ec-recorder/internal/model"
 )
@@ -350,5 +353,32 @@ func TestArchiveFilesExcludeExportsAndEmpty(t *testing.T) {
 	st.Add(sample(2, "", "POST", "http://api.example.com/y", 201))
 	if n, _ := st.ArchiveStats(); n != 1 {
 		t.Fatalf("删除后应能继续写日志，实际 %d", n)
+	}
+}
+
+// The IPC layer uses encoding/json/v2, which rejects invalid UTF-8 outright.
+// A binary response body used to make GetFlow fail, so the detail panel never
+// updated. The store must hand out records that always encode.
+func TestAddSanitizesInvalidUTF8ForIPC(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, 10, nil)
+	defer s.Close()
+
+	rec := sample(0, "u1", "POST", "https://api.example.com/x", 200)
+	rec.RespBody = "abc\xff\xfe"
+	rec.ReqBody = "\x00\x01\x02"
+	rec.ReqHeaders["x-raw"] = "\xff"
+	rec.RespHeaders["x-name"] = "\xc4\xe3"
+
+	stored := s.Add(rec)
+	got := s.Get(stored.ID)
+	if got == nil {
+		t.Fatal("Get returned nil for a stored record")
+	}
+	if _, err := jsonv2.Marshal(got, jsonv2.JoinOptions(jsontext.EscapeForJS(true))); err != nil {
+		t.Fatalf("json/v2 cannot encode stored record: %v", err)
+	}
+	if !utf8.ValidString(got.RespBody) || !utf8.ValidString(got.ReqBody) {
+		t.Fatalf("body still has invalid UTF-8: req=%q resp=%q", got.ReqBody, got.RespBody)
 	}
 }

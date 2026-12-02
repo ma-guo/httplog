@@ -127,9 +127,11 @@ func (a *App) Status() model.Status {
 	a.lifeMu.Unlock()
 
 	pending := 0
+	tunnels := 0
 	caPath := ""
 	if proxy != nil {
 		pending = proxy.Pending()
+		tunnels = proxy.Tunneled()
 		caPath = proxy.CAPath()
 	}
 	if caPath == "" {
@@ -138,9 +140,20 @@ func (a *App) Status() model.Status {
 			caPath = p
 		}
 	}
+	caCerPath := ""
+	if proxy != nil {
+		caCerPath = proxy.CERPath()
+	}
+	if caCerPath == "" && caPath != "" {
+		p := strings.TrimSuffix(caPath, filepath.Ext(caPath)) + ".cer"
+		if _, err := os.Stat(p); err == nil {
+			caCerPath = p
+		}
+	}
 	st := model.Status{
 		Running: running, Port: cfg.Port, Host: cfg.ListenHost,
-		CaPath: caPath, CaReady: caPath != "", Error: errMsg, Pending: pending,
+		CaPath: caPath, CaCerPath: caCerPath, CaReady: caPath != "", Error: errMsg, Pending: pending,
+		Tunnels:     tunnels,
 		SystemProxy: a.sys.Enabled(), SocksRunning: socksOn, SocksPort: cfg.SocksPort,
 		Transparent: cfg.TransparentEnabled, ListenHost: cfg.ListenHost,
 		Platform: config.PlatformName(), ConfigPath: a.cfgPath, OutputDir: cfg.OutputDir,
@@ -217,13 +230,32 @@ func (a *App) startLocked() error {
 		a.lastErr = err.Error()
 		return err
 	}
+	logging.SetConnTargetResolver(p.ConnectPeer)
+	logging.SetCaptureHostFilter(func(host string) bool {
+		return rules.HostsMatch(a.Config().Rules, host)
+	})
+	logging.SetProxyDisplayAddr(addr)
 	if err := p.Start(); err != nil {
+		logging.SetConnTargetResolver(nil)
+		logging.SetCaptureHostFilter(nil)
 		a.lastErr = fmt.Sprintf("启动代理失败: %v", err)
 		return err
 	}
 	a.proxy = p
 	a.running = true
 	a.lastErr = ""
+	if ca := p.CAPath(); ca != "" {
+		trusted, known := installca.Trusted(ca)
+		trust := "未知"
+		if known {
+			if trusted {
+				trust = "是"
+			} else {
+				trust = "否"
+			}
+		}
+		log.Printf("CA 证书 %s，SHA-1 %s，受信任根证书库=%s", ca, installca.Fingerprint(ca), trust)
+	}
 
 	if cfg.CaServerEnabled {
 		srv := caserver.New(cfg.ListenHost, cfg.CaServerPort, cfg.Port, p.CAPath)
@@ -269,6 +301,8 @@ func (a *App) stopLocked(restoreProxy bool) error {
 		_ = a.proxy.Stop()
 		a.proxy = nil
 	}
+	logging.SetConnTargetResolver(nil)
+	logging.SetCaptureHostFilter(nil)
 	a.running = false
 	return nil
 }
@@ -478,6 +512,11 @@ func logRules(cfg config.Config) {
 	r := cfg.Rules
 	log.Printf("捕获规则: enabled=%v hosts=%v urlInclude=%v urlExclude=%d项 methods=%v",
 		r.Enabled, r.Hosts, r.URLInclude, len(r.URLExclude), r.Methods)
+	if len(cfg.MitmPorts) == 0 {
+		log.Printf("解密端口: 全部 CONNECT 端口")
+	} else {
+		log.Printf("解密端口: %v（其余端口按原始 TCP 直通）", cfg.MitmPorts)
+	}
 }
 
 func (a *App) handleRecord(rec model.Record) {
@@ -513,6 +552,10 @@ func (a *App) InstallCA() model.InstallResult {
 		}
 	}
 	res := installca.Install(caPath)
+	if res.OK {
+		// Rejections seen before the install are no longer actionable.
+		logging.ResetTLSRejects()
+	}
 	a.caTrustMu.Lock()
 	a.caTrustAt = time.Time{}
 	a.caTrustMu.Unlock()

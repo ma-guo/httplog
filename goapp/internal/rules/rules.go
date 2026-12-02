@@ -44,6 +44,24 @@ func stripPort(h string) string {
 	return h
 }
 
+// HostsMatch reports whether a host passes the host part of the rules. It is
+// used for diagnostics on a CONNECT, before the request method and path are
+// known, to explain why a decrypted host may not show up in the record list.
+func HostsMatch(r config.Rules, host string) bool {
+	if !r.Enabled {
+		return false
+	}
+	if len(r.Hosts) == 0 {
+		return true
+	}
+	for _, pattern := range r.Hosts {
+		if HostMatches(host, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
 // Match decides whether a flow is recorded. It never affects forwarding.
 func Match(r config.Rules, method, rawURL, host string) bool {
 	if !r.Enabled {

@@ -1,13 +1,17 @@
 package mitm
 
 import (
+	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -65,6 +69,9 @@ func proxyClient(addr string) *http.Client {
 func baseConfig(t *testing.T) config.Config {
 	cfg := config.Default()
 	cfg.SslCaDir = filepath.Join(t.TempDir(), "ca")
+	// Test backends listen on random ports, so decrypt every CONNECT instead of
+	// only the production 443/8443 list.
+	cfg.MitmPorts = nil
 	cfg.Rules = config.Rules{
 		Enabled:      true,
 		Hosts:        []string{"127.0.0.1", "*.example.test"},
@@ -181,6 +188,62 @@ func TestCAIsPublished(t *testing.T) {
 	if !strings.HasSuffix(caPath, filepath.Join("certs", "ca.pem")) {
 		t.Errorf("unexpected CA path: %s", caPath)
 	}
+
+	cerPath := p.CERPath()
+	if cerPath == "" {
+		t.Fatal("CER path is empty")
+	}
+	if !strings.HasSuffix(cerPath, filepath.Join("certs", "ca.cer")) {
+		t.Errorf("unexpected CER path: %s", cerPath)
+	}
+	der, err := os.ReadFile(cerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x509.ParseCertificate(der); err != nil {
+		t.Errorf("ca.cer is not a DER certificate: %v", err)
+	}
+}
+
+func TestLogsResponseDeliveryWithoutSecret(t *testing.T) {
+	backend := httptestNewTLSServer(t)
+	cfg := baseConfig(t)
+	records := make(chan model.Record, 8)
+	p, addr := newProxy(t, cfg, records)
+	defer p.Stop()
+
+	var buf bytes.Buffer
+	oldOut, oldFlags := log.Writer(), log.Flags()
+	log.SetOutput(&buf)
+	log.SetFlags(0)
+	defer func() {
+		log.SetOutput(oldOut)
+		log.SetFlags(oldFlags)
+	}()
+
+	resp, err := proxyClient(addr).Get(backend + "/hello?token=supersecretvalue")
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(buf.String(), "响应已回传") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "响应已回传") {
+		t.Fatalf("no delivery log:\n%s", out)
+	}
+	if !strings.Contains(out, "24 B") {
+		t.Errorf("delivery log lacks body size:\n%s", out)
+	}
+	// The runtime log must never carry query secrets, even before the record
+	// goes through finalizeRecord's redaction.
+	if strings.Contains(out, "supersecretvalue") {
+		t.Fatalf("query secret leaked into the log:\n%s", out)
+	}
 }
 
 func httptestNewTLSServer(t *testing.T) string {
@@ -200,4 +263,42 @@ func httptestNewServer(t *testing.T) string {
 	}))
 	t.Cleanup(s.Close)
 	return s.URL
+}
+
+func TestBodyForViewKeepsJSONEncodable(t *testing.T) {
+	if got := bodyForView(`{"ok":true}`, "application/json", nil); got != `{"ok":true}` {
+		t.Fatalf("valid body changed: %q", got)
+	}
+	bin := bodyForView("\x89PNG\r\n\x1a\n\xff\xfe", "image/png", nil)
+	if !strings.Contains(bin, "二进制") {
+		t.Fatalf("binary body not labelled: %q", bin)
+	}
+	// "中文" in GBK; a Chinese service can return GBK for a text type.
+	gbk := bodyForView("\xd6\xd0\xce\xc4", "text/plain; charset=gbk", nil)
+	if gbk != "中文" {
+		t.Fatalf("gbk body not decoded: %q", gbk)
+	}
+	gz := bodyForView("\x1f\x8b\xff", "application/json", model.HeaderMap{"content-encoding": "gzip"})
+	if !strings.Contains(gz, "压缩") {
+		t.Fatalf("compressed body not labelled: %q", gz)
+	}
+}
+
+func TestClientCancelNote(t *testing.T) {
+	cases := []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf(`Get "https://html.workec.com/x": use of closed network connection`), true},
+		{fmt.Errorf("Post \"https://x/y\": context canceled"), true},
+		{fmt.Errorf("http2: client connection force closed via ClientConn.Close"), true},
+		{fmt.Errorf("read tcp 1.2.3.4:5->6.7.8.9:443: wsarecv: An established connection was aborted"), true},
+		{fmt.Errorf("dial tcp: connection refused"), false},
+		{nil, false},
+	}
+	for _, c := range cases {
+		if got := clientCancelNote(c.err) != ""; got != c.want {
+			t.Errorf("clientCancelNote(%v) benign=%v, want %v", c.err, got, c.want)
+		}
+	}
 }

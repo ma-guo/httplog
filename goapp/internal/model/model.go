@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // HeaderMap keeps HTTP headers in the shape the frontend and HAR export
 // expect: one string per header name.
 type HeaderMap map[string]string
@@ -41,6 +43,61 @@ type Record struct {
 	WSCloseCode     *int        `json:"wsCloseCode,omitempty"`
 	// Partial marks a live WebSocket update that is not archived yet.
 	Partial bool `json:"-"`
+}
+
+// Clean returns a copy whose strings are valid UTF-8.
+//
+// Records hold the raw bytes of requests and responses, and binary bodies
+// (images, fonts, protobuf, or gzip that failed to decode) are not valid
+// UTF-8. The app's IPC layer uses encoding/json/v2, which refuses to encode
+// such strings; GetFlow then fails and the detail panel stays empty. Sanitize
+// at the store boundary so every reader (IPC, export, upload, webhook) gets a
+// value it can serialize.
+func (r Record) Clean() Record {
+	if r.ReqHeaders != nil {
+		r.ReqHeaders = cleanHeaders(r.ReqHeaders)
+	}
+	if r.RespHeaders != nil {
+		r.RespHeaders = cleanHeaders(r.RespHeaders)
+	}
+	if r.WSMessages != nil && !r.Partial {
+		// Partial updates are emitted for every WebSocket message; scanning the
+		// whole history there would make a long socket quadratic. WebSocket
+		// text is sanitized when each message is stored (mitm.WebSocketMessage),
+		// so the full pass only needs to run when the flow finalizes.
+		msgs := make([]WSMessage, len(r.WSMessages))
+		copy(msgs, r.WSMessages)
+		for i := range msgs {
+			msgs[i].Text = ToValidUTF8(msgs[i].Text)
+		}
+		r.WSMessages = msgs
+	}
+	r.UUID = ToValidUTF8(r.UUID)
+	r.Kind = ToValidUTF8(r.Kind)
+	r.Method = ToValidUTF8(r.Method)
+	r.URL = ToValidUTF8(r.URL)
+	r.Host = ToValidUTF8(r.Host)
+	r.Path = ToValidUTF8(r.Path)
+	r.StatusText = ToValidUTF8(r.StatusText)
+	r.HTTPVersion = ToValidUTF8(r.HTTPVersion)
+	r.ReqContentType = ToValidUTF8(r.ReqContentType)
+	r.RespContentType = ToValidUTF8(r.RespContentType)
+	r.ReqBody = ToValidUTF8(r.ReqBody)
+	r.RespBody = ToValidUTF8(r.RespBody)
+	r.Error = ToValidUTF8(r.Error)
+	return r
+}
+
+// ToValidUTF8 replaces invalid bytes with U+FFFD so the value can be encoded
+// as JSON (encoding/json/v2 rejects invalid UTF-8 instead of replacing it).
+func ToValidUTF8(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
+
+func cleanHeaders(h HeaderMap) HeaderMap {
+	out := make(HeaderMap, len(h))
+	for k, v := range h {
+		out[ToValidUTF8(k)] = ToValidUTF8(v)
+	}
+	return out
 }
 
 // Summary is the compact row sent to the list view.
@@ -104,13 +161,17 @@ type Status struct {
 	Port         int    `json:"port"`
 	Host         string `json:"host"`
 	CaPath       string `json:"caPath"`
+	CaCerPath    string `json:"caCerPath,omitempty"`
 	CaReady      bool   `json:"caReady"`
 	CaTrusted    bool   `json:"caTrusted"`
 	CaTrustKnown bool   `json:"caTrustKnown"`
 	// TLSRejects counts client-side "unknown certificate" alerts. A non-zero
 	// value means the target app does not trust the CA, so every HTTPS request
 	// fails inside the app even though the proxy is healthy.
-	TLSRejects    int64  `json:"tlsRejects"`
+	TLSRejects int64 `json:"tlsRejects"`
+	// Tunnels counts CONNECT connections relayed as raw TCP instead of being
+	// decrypted (private protocols on non-HTTP ports).
+	Tunnels       int    `json:"tunnels"`
 	Error         string `json:"error,omitempty"`
 	Pending       int    `json:"pending"`
 	SystemProxy   bool   `json:"systemProxy"`

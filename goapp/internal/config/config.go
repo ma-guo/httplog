@@ -68,6 +68,13 @@ type Config struct {
 	// with self-signed certificates are still recorded and forwarded.
 	VerifyUpstream bool `json:"verifyUpstream"`
 
+	// MitmPorts lists the CONNECT ports whose TLS is decrypted and recorded.
+	// CONNECT to any other port is tunnelled as raw TCP and only written to the
+	// runtime log, because those ports usually carry private protocols (IM,
+	// database, file transfer) that cannot be parsed as HTTP; intercepting them
+	// breaks the connection. Empty means "decrypt every port".
+	MitmPorts []int `json:"mitmPorts"`
+
 	// CA download page (P3).
 	CaServerEnabled bool `json:"caServerEnabled"`
 	CaServerPort    int  `json:"caServerPort"`
@@ -205,6 +212,7 @@ func Default() Config {
 		OutputDir:          filepath.Join(home, "Httplog", "captures"),
 		MaxRecordsInMemory: 2000,
 		SystemProxyOnStart: false,
+		MitmPorts:          []int{443, 8443},
 		CaServerEnabled:    true,
 		CaServerPort:       8898,
 		SocksEnabled:       false,
@@ -359,6 +367,16 @@ func normalize(c *Config) {
 	}
 	if c.MaxRecordsInMemory <= 0 {
 		c.MaxRecordsInMemory = 2000
+	}
+	// Keep only valid ports; a nil list keeps its "decrypt everything" meaning.
+	if c.MitmPorts != nil {
+		ports := c.MitmPorts[:0]
+		for _, p := range c.MitmPorts {
+			if p > 0 && p <= 65535 {
+				ports = append(ports, p)
+			}
+		}
+		c.MitmPorts = ports
 	}
 	if c.Rules.MaxBodyBytes <= 0 {
 		c.Rules.MaxBodyBytes = 262144

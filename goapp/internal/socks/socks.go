@@ -15,12 +15,23 @@ import (
 // Server is a minimal SOCKS5 inbound. CONNECT requests that look like TLS are
 // relayed through the local HTTP proxy, so HTTPS is still decrypted and
 // recorded by the same MITM engine. Plain TCP is relayed directly.
+// Hooks lets the caller observe a SOCKS5 session. All fields are optional.
+type Hooks struct {
+	// Direct reports a target that is not TLS/HTTP and is relayed untouched.
+	Direct func(host string, port int)
+	// Upstream reports the loopback address the local HTTP proxy sees for a
+	// connection, plus the real client address. It keeps process attribution
+	// working when SOCKS5 is served behind the shared entry.
+	Upstream func(localAddr, clientAddr string)
+}
+
 type Server struct {
 	addr      string
 	proxyAddr string
 	ln        net.Listener
 	once      sync.Once
 	wg        sync.WaitGroup
+	hooks     Hooks
 }
 
 // New creates a SOCKS5 server listening on addr. proxyAddr is the local HTTP
@@ -66,8 +77,20 @@ func (s *Server) Stop() {
 
 func (s *Server) handle(c net.Conn) error {
 	defer c.Close()
+	return Serve(c, nil, s.proxyAddr, s.hooks)
+}
+
+// Serve handles one SOCKS5 connection. br may hold bytes already read from c
+// (the shared HTTP/SOCKS5 entry peeks at the first byte before dispatching),
+// and may be nil. proxyAddr is the local recording HTTP proxy; TLS and plain
+// HTTP are relayed through it so they are still decrypted and recorded, while
+// everything else is tunnelled directly.
+func Serve(c net.Conn, br *bufio.Reader, proxyAddr string, hooks Hooks) error {
+	s := &Server{proxyAddr: proxyAddr, hooks: hooks}
+	if br == nil {
+		br = bufio.NewReader(c)
+	}
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
-	br := bufio.NewReader(c)
 
 	// Greeting: VER NMETHODS METHODS...
 	hdr := make([]byte, 2)
@@ -164,6 +187,7 @@ func (s *Server) viaHTTPProxy(client net.Conn, cr *bufio.Reader, host string, po
 		return err
 	}
 	defer up.Close()
+	s.reportUpstream(up, client)
 
 	target := net.JoinHostPort(host, strconv.Itoa(port))
 	upR := bufio.NewReader(up)
@@ -193,6 +217,13 @@ func (s *Server) viaHTTPProxy(client net.Conn, cr *bufio.Reader, host string, po
 			return err
 		}
 	}
+}
+
+func (s *Server) reportUpstream(up, client net.Conn) {
+	if s.hooks.Upstream == nil || up == nil || client == nil {
+		return
+	}
+	s.hooks.Upstream(up.LocalAddr().String(), client.RemoteAddr().String())
 }
 
 func readAddr(br *bufio.Reader, atyp byte) (string, error) {
@@ -230,6 +261,7 @@ func (s *Server) viaProxy(client net.Conn, cr *bufio.Reader, host string, port i
 		return err
 	}
 	defer up.Close()
+	s.reportUpstream(up, client)
 
 	fmt.Fprintf(up, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", net.JoinHostPort(host, strconv.Itoa(port)), net.JoinHostPort(host, strconv.Itoa(port)))
 	br := bufio.NewReader(up)
@@ -246,6 +278,9 @@ func (s *Server) viaProxy(client net.Conn, cr *bufio.Reader, host string, port i
 }
 
 func (s *Server) direct(client net.Conn, cr *bufio.Reader, host string, port int) error {
+	if s.hooks.Direct != nil {
+		s.hooks.Direct(host, port)
+	}
 	up, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 10*time.Second)
 	if err != nil {
 		return err

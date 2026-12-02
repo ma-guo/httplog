@@ -19,6 +19,27 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+function isWindows() {
+  if (state.status && /windows/i.test(state.status.platform || '')) return true;
+  return /Win/i.test(navigator.platform || navigator.userAgent || '');
+}
+
+// The backend reports real paths, which already use the platform separator.
+// Only build a fallback when status has not arrived yet.
+function caPemPath() {
+  if (state.status && state.status.caPath) return state.status.caPath;
+  const dir = state.config && state.config.sslCaDir;
+  if (!dir) return '';
+  const sep = isWindows() ? '\\' : '/';
+  return `${dir.replace(/[\\/]+$/, '')}${sep}certs${sep}ca.pem`;
+}
+
+function caCerPath() {
+  if (state.status && state.status.caCerPath) return state.status.caCerPath;
+  const pem = caPemPath();
+  return pem ? pem.replace(/\.pem$/i, '.cer') : '';
+}
+
 /* ---------------- Go 桥接 ---------------- */
 
 function bindBridge() {
@@ -232,7 +253,8 @@ function fillForm(config) {
   $('sysProxyAutoInput').checked = !!config.systemProxyOnStart;
   $('caServerInput').checked = config.caServerEnabled !== false;
   $('quitKeepInput').checked = config.quitKeepsRunning !== false;
-  $('caPathText').textContent = config.sslCaDir ? `${config.sslCaDir}/certs/ca.pem` : '—';
+  $('caPathText').textContent = caPemPath() || '—';
+  $('caCerPathText').textContent = caCerPath() || '—';
   $('logDirText').textContent = state.logDir || '—';
 
   const up = config.upload || {};
@@ -424,6 +446,7 @@ function renderStatus(s) {
     let meta = `${s.host || '127.0.0.1'}:${s.port}`;
     if (s.pending) meta += ` · 待完成 ${s.pending}`;
     if (s.socksRunning) meta += ` · SOCKS ${s.socksPort}`;
+    if (s.tunnels) meta += ` · 直通 ${s.tunnels}`;
     if (s.tlsRejects) meta += ` · ${s.tlsRejects} 次客户端拒绝证书`;
     if (s.error) meta += ` · ${s.error}`;
     $('statusMeta').textContent = meta;
@@ -447,8 +470,19 @@ function renderStatus(s) {
       if (!s.caTrusted) caHint.className = 'hint warn';
     }
     if (s.tlsRejects) {
-      notes.push(`已检测到 ${s.tlsRejects} 次客户端拒绝证书（目标程序不信任本应用的 CA），这类 HTTPS 抓不到数据，目标程序自己也会报网络错误。请点「安装 CA 证书」，然后完全退出目标程序再启动。`);
+      if (s.caTrusted) {
+        notes.push(`已检测到 ${s.tlsRejects} 次客户端拒绝证书。系统已信任本 CA，但目标程序仍然拒绝，通常是它使用自带证书库或证书固定（pinning），这类 HTTPS 无法解密。`);
+      } else {
+        notes.push(`已检测到 ${s.tlsRejects} 次客户端拒绝证书（目标程序不信任本应用的 CA），这类 HTTPS 抓不到数据，目标程序自己也会报网络错误。请点「安装 CA 证书」，然后完全退出目标程序再启动。`);
+      }
       caHint.className = 'hint warn';
+    }
+    if (s.caTrustKnown && !s.caTrusted) {
+      const manual = caCerPath();
+      if (manual) {
+        notes.push(`自动安装失败时，可双击手动导入：${manual}` +
+          (isWindows() ? '（Windows 证书导入框不识别 .pem，请用这个 .cer 文件）' : '') + '。');
+      }
     }
     if (!notes.length) {
       notes.push('HTTPS / WSS 需要目标程序信任上方 CA；安装后请完全退出目标程序再启动。');
@@ -581,7 +615,15 @@ function closeDetail() {
 }
 
 async function selectFlow(id, keepScroll) {
-  const flow = await ec.getFlow(id);
+  let flow;
+  try {
+    flow = await ec.getFlow(id);
+  } catch (err) {
+    // A failed fetch used to leave the panel showing the previous request
+    // with no hint that anything went wrong. Say so instead.
+    toast(`读取记录失败：${err.message}`, 'err');
+    return;
+  }
   if (!flow) {
     toast('这条记录已经不在内存里了。', 'err');
     return;
@@ -725,7 +767,7 @@ function bind() {
   };
 
   $('installCaBtn').onclick = async () => {
-    toast('正在请求管理员权限，请在系统弹窗中允许…');
+    toast('正在把 CA 写入当前用户的受信任根证书库…');
     try {
       const r = await ec.installCa();
       toast(r.ok ? (r.message || 'CA 已导入受信任根证书。') : r.message, r.ok ? 'ok' : 'err');
@@ -828,9 +870,12 @@ function bind() {
     $('exportBtn').setAttribute('aria-expanded', String(open));
   };
   $('copyCaPathBtn').onclick = () => {
-    if (state.config && state.config.sslCaDir) {
-      copy(`${state.config.sslCaDir}/certs/ca.pem`, '根证书路径');
-    }
+    const p = caPemPath();
+    if (p) copy(p, '根证书路径');
+  };
+  $('copyCaCerPathBtn').onclick = () => {
+    const p = caCerPath();
+    if (p) copy(p, 'Windows 证书文件路径');
   };
 
   $('chooseCaDirBtn').onclick = async () => {

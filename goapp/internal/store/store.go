@@ -85,6 +85,7 @@ func (s *Store) OnClear(fn func()) { s.onClear = fn }
 // Add inserts or updates a record. Records with a UUID (WebSocket flows) are
 // upserted so the list shows the same connection growing.
 func (s *Store) Add(rec model.Record) model.Record {
+	rec = rec.Clean()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
