@@ -1080,6 +1080,14 @@ function bind() {
   $('detailCloseBtn').onclick = closeDetail;
   $('copyCurlBtn').onclick = () => state.detail && copy(buildCurl(state.detail), 'cURL');
   $('copyUrlBtn').onclick = () => state.detail && copy(state.detail.url, 'URL');
+  $('copyRespBodyBtn').onclick = () => {
+    if (!state.detail) return;
+    if (!state.detail.respBody) {
+      toast('当前记录没有返回数据', 'err');
+      return;
+    }
+    copy(state.detail.respBody, '返回数据');
+  };
 }
 
 bind();
