@@ -14,10 +14,10 @@ import (
 	"time"
 )
 
-// version is set at build time: -ldflags "-X main.version=v0.1.0".
+// version 在构建时设置：-ldflags "-X main.version=v0.1.0"。
 var version = "dev"
 
-// All HTTP endpoints live under the /record prefix.
+// 所有 HTTP 端点都位于 /record 前缀下。
 const (
 	apiPrefix  = "/record"
 	uploadPath = apiPrefix + "/upload"

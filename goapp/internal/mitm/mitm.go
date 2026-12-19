@@ -31,11 +31,11 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/socks"
 )
 
-// maxWSMessages bounds the messages kept per socket so a long-lived stream
-// cannot grow memory without limit. Sizes still count every message.
+// maxWSMessages 限制每个连接保留的消息条数，避免长连接
+// 无限占用内存。字节数仍按每条消息累计。
 const maxWSMessages = 2000
 
-// Options configures the recording MITM proxy.
+// Options 配置录制型 MITM 代理。
 type Options struct {
 	Addr      string
 	CaDir     string
@@ -43,23 +43,23 @@ type Options struct {
 	OnRecord  func(model.Record)
 	OnStatus  func()
 	MaxBuffer int64
-	// VerifyUpstream checks the origin's certificate. It is off by default so
-	// hosts with self-signed or expired certificates still forward.
+	// VerifyUpstream 校验上游源站证书。默认关闭，
+	// 自签名或过期证书的主机仍可正常转发。
 	VerifyUpstream bool
 }
 
-// Proxy wraps go-mitmproxy with rule filtering, redaction and recording.
+// Proxy 在 go-mitmproxy 之上封装规则过滤、脱敏与记录。
 type Proxy struct {
 	opts   Options
 	p      *mp.Proxy
 	ca     cert.CA
 	caPath string
 
-	// Clients that were told only "host:port" often pick their own proxy
-	// protocol: some speak HTTP CONNECT, others assume SOCKS5. The public
-	// listener (muxAddr) detects which one it is and forwards HTTP traffic to
-	// the loopback-only go-mitmproxy listener (innerAddr), so both work on the
-	// same port without any client-side configuration.
+	// 只拿到 "host:port" 的客户端常会自行决定代理协议：
+	// 有的说 HTTP CONNECT，有的默认按 SOCKS5 连接。公开
+	// 监听端口（muxAddr）会识别协议，并把 HTTP 流量转发到
+	// 仅回环可达的 go-mitmproxy 监听端口（innerAddr），两种协议因此共用
+	// 同一个端口，无需在客户端做任何配置。
 	muxAddr   string
 	innerAddr string
 	muxLn     net.Listener
@@ -68,8 +68,8 @@ type Proxy struct {
 	pending map[string]*pending
 	stop    chan struct{}
 
-	// tunnelMu guards the log throttle maps and counters for raw-TCP
-	// passthrough and decrypted CONNECTs.
+	// tunnelMu 保护原始 TCP 直通与解密 CONNECT 的
+	// 日志节流表和计数器。
 	tunnelMu      sync.Mutex
 	tunnelSeen    map[string]time.Time
 	tunnelCount   int
@@ -77,23 +77,23 @@ type Proxy struct {
 	resultSeen    map[string]time.Time
 	socksSeen     map[string]time.Time
 
-	// connectMu maps a client socket ("127.0.0.1:61071") to the CONNECT target
-	// it asked for. TLS handshake errors only carry the client address, so this
-	// is what lets the log say which host and process actually failed.
+	// connectMu 把客户端套接字（"127.0.0.1:61071"）映射到它请求的 CONNECT 目标。
+	// TLS 握手错误只带客户端地址，因此有了这张表，
+	// 日志才能写明真正失败的是哪个主机、哪个进程。
 	connectMu sync.Mutex
 	connectTo map[string]connectPeer
 	connectAt map[string]time.Time
 
-	// peerMu maps the loopback address the internal HTTP engine sees to the
-	// real client address. Traffic passes through the protocol multiplexer, so
-	// without this the process lookup would resolve to Httplog itself.
+	// peerMu 把内部 HTTP 引擎看到的回环地址映射为
+	// 真实客户端地址。流量经过协议多路复用器，
+	// 没有它，进程归属会查到 Httplog 自己。
 	peerMu    sync.Mutex
 	peerAlias map[string]string
 	peerAt    map[string]time.Time
 }
 
-// connectPeer is remembered when the CONNECT arrives, while the client socket
-// is still open and can be mapped to its owning process.
+// connectPeer 在 CONNECT 到达时记录，此时客户端套接字
+// 仍然打开，可以映射到所属进程。
 type connectPeer struct {
 	target  string
 	process string
@@ -106,7 +106,7 @@ type pending struct {
 	stream    bool
 }
 
-// New creates the proxy and generates (or loads) the CA.
+// New 创建代理并生成（或加载）CA。
 func New(opts Options) (*Proxy, error) {
 	if opts.MaxBuffer <= 0 {
 		opts.MaxBuffer = 20 << 20
@@ -146,11 +146,11 @@ func New(opts Options) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Only decrypt ports that carry HTTP(S). A CONNECT to any other port is
-	// usually a private protocol (IM on 1863, database on 5342, file transfer
-	// on 8000). Intercepting those means waiting for a TLS ClientHello that
-	// never arrives, so the client sees a dead connection and reports a network
-	// error; it also cannot produce a readable HTTP record.
+	// 只解密承载 HTTP(S) 的端口。CONNECT 到其他端口
+	// 通常是私有协议（1863 上的 IM、5342 上的数据库、
+	// 8000 上的文件传输）。拦截它们意味着等待一个
+	// 永远不会到来的 TLS ClientHello，客户端会看到连接无响应并报网络错误，
+	// 而且也无法生成可读的 HTTP 记录。
 	mpProxy.SetShouldInterceptRule(px.shouldIntercept)
 	mpProxy.AddAddon(&addon{owner: px})
 	px.p = mpProxy
@@ -185,18 +185,18 @@ func (p *Proxy) publishCA() error {
 		return err
 	}
 	_ = os.WriteFile(filepath.Join(p.opts.CaDir, "ca.pem"), data, 0o644)
-	// Windows' certificate import dialog only lists .cer/.crt/.p7b, so a
-	// double-clicked .pem opens in a text editor instead of the wizard. Publish
-	// a DER copy with the Windows extension as the manual-install fallback.
+	// Windows 的证书导入对话框只列 .cer/.crt/.p7b，
+	// 双击 .pem 会用文本编辑器打开而不是向导。因此额外发布
+	// 一份 DER 编码、使用 Windows 扩展名的副本，作为手动安装的后备。
 	_ = os.WriteFile(filepath.Join(p.opts.CaDir, "certs", "ca.cer"), der, 0o644)
 	_ = os.WriteFile(filepath.Join(p.opts.CaDir, "ca.cer"), der, 0o644)
 	p.caPath = dst
 	return nil
 }
 
-// CERPath returns the DER-encoded copy of the CA, or "" if it is not ready.
-// Windows treats .cer as a certificate while .pem is unknown, so the UI uses
-// this path for manual installation.
+// CERPath 返回 CA 的 DER 编码副本；未就绪时返回 ""。
+// Windows 把 .cer 当作证书而认不出 .pem，界面因此使用
+// 这个路径做手动安装。
 func (p *Proxy) CERPath() string {
 	if p.caPath == "" {
 		return ""
@@ -208,7 +208,7 @@ func (p *Proxy) CERPath() string {
 	return cer
 }
 
-// CAPath returns the PEM certificate path, or "" if the CA is not ready.
+// CAPath 返回 PEM 证书路径；CA 未就绪时返回 ""。
 func (p *Proxy) CAPath() string {
 	if p.caPath == "" {
 		return ""
@@ -219,8 +219,8 @@ func (p *Proxy) CAPath() string {
 	return p.caPath
 }
 
-// Start begins listening. go-mitmproxy's Start blocks, so it runs in a
-// goroutine and Start waits until the port accepts connections.
+// Start 开始监听。go-mitmproxy 的 Start 会阻塞，因此放到
+// goroutine 里运行，Start 等待端口可接受连接后返回。
 func (p *Proxy) Start() error {
 	errCh := make(chan error, 1)
 	go func() { errCh <- p.p.Start() }()
@@ -244,8 +244,8 @@ func (p *Proxy) Start() error {
 	return nil
 }
 
-// waitListening polls addr until something accepts. errCh may be nil, in which
-// case only the address is watched.
+// waitListening 轮询 addr 直到有连接可建立。errCh 可为 nil，
+// 此时只观察地址。
 func (p *Proxy) waitListening(errCh <-chan error, addr string) error {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -269,10 +269,10 @@ func (p *Proxy) waitListening(errCh <-chan error, addr string) error {
 	}
 }
 
-// freeLoopbackAddr reserves an ephemeral port for the internal HTTP engine and
-// releases it immediately. The window for another process to take it is tiny
-// and a failure surfaces as a normal "listen failed" error. avoid is the public
-// port: the same number cannot be bound twice, even on another interface.
+// freeLoopbackAddr 为内部 HTTP 引擎预留一个临时端口并
+// 立即释放。其他进程抢走该端口的窗口极小，
+// 失败会表现为普通的“监听失败”错误。avoid 是公开入口地址：
+// 同一端口号即使在不同网卡上也不能重复绑定。
 func freeLoopbackAddr(avoid string) (string, error) {
 	avoidPort := ""
 	if _, port, err := net.SplitHostPort(avoid); err == nil {
@@ -302,9 +302,9 @@ func (p *Proxy) acceptMux(ln net.Listener) {
 	}
 }
 
-// handleEntry sniffs the first byte of a new connection. SOCKS5 always starts
-// with version 0x05; HTTP requests start with a method letter. Anything else
-// is still relayed to the HTTP engine so the existing diagnostics apply.
+// handleEntry 探测新连接的首字节。SOCKS5 一定以
+// 版本号 0x05 开头；HTTP 请求以方法名字母开头。其他字节
+// 仍会转发给 HTTP 引擎，以便沿用已有的诊断逻辑。
 func (p *Proxy) handleEntry(c net.Conn) {
 	br := bufio.NewReader(c)
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -316,7 +316,11 @@ func (p *Proxy) handleEntry(c net.Conn) {
 	}
 	if first[0] == 0x05 {
 		p.noteSocks5(c.RemoteAddr().String())
+		cfg := p.opts.Config()
 		_ = socks.Serve(c, br, p.innerAddr, socks.Hooks{
+			Bypass: func(host string, port int) bool {
+				return rules.HostsAny(host, cfg.MitmBypassHosts)
+			},
 			Direct:   p.noteSocksDirect,
 			Upstream: p.aliasPeer,
 		})
@@ -332,10 +336,10 @@ func (p *Proxy) handleEntry(c net.Conn) {
 	p.pipe(c, br, up)
 }
 
-// aliasPeer remembers that loopback address <localAddr> is the multiplexer's
-// socket for the real client <clientAddr>. recordConnect uses it for the
-// process lookup; the CONNECT map itself stays keyed by the loopback address
-// because that is what the HTTP engine reports on connection errors.
+// aliasPeer 记录回环地址 <localAddr> 是多路复用器为真实客户端
+// <clientAddr> 打开的套接字。recordConnect 用它查进程；
+// CONNECT 映射本身仍以回环地址为键，
+// 因为 HTTP 引擎在连接出错时报告的就是回环地址。
 func (p *Proxy) aliasPeer(localAddr, clientAddr string) {
 	if localAddr == "" || clientAddr == "" || localAddr == clientAddr {
 		return
@@ -365,7 +369,7 @@ func (p *Proxy) aliasPeer(localAddr, clientAddr string) {
 	}
 }
 
-// realPeer returns the client address behind a multiplexer socket.
+// realPeer 返回多路复用器套接字背后的真实客户端地址。
 func (p *Proxy) realPeer(addr string) string {
 	p.peerMu.Lock()
 	defer p.peerMu.Unlock()
@@ -375,7 +379,7 @@ func (p *Proxy) realPeer(addr string) string {
 	return addr
 }
 
-// pipe relays a client connection to the internal HTTP engine.
+// pipe 把客户端连接转发给内部 HTTP 引擎。
 func (p *Proxy) pipe(client net.Conn, clientR io.Reader, up net.Conn) {
 	defer client.Close()
 	defer up.Close()
@@ -398,8 +402,8 @@ func (p *Proxy) pipe(client net.Conn, clientR io.Reader, up net.Conn) {
 	wg.Wait()
 }
 
-// noteSocks5 explains why a client that only knows "host:port" suddenly works.
-// One line per process per minute keeps a retry loop from flooding the log.
+// noteSocks5 解释为什么只认 "host:port" 的客户端也能突然工作。
+// 每个进程每分钟最多一条，避免重试循环刷屏。
 func (p *Proxy) noteSocks5(clientAddr string) {
 	process := clientproc.Describe(clientAddr)
 	key := process
@@ -436,16 +440,24 @@ func dialAddr(addr string) string {
 	return net.JoinHostPort(host, port)
 }
 
-// shouldIntercept decides whether a CONNECT tunnel is decrypted. Tunnels to a
-// port outside MitmPorts are relayed untouched: they are almost always private
-// TCP protocols that never send a TLS ClientHello, so a MITM handshake would
-// hang until the client times out and the app reports a network failure.
+// shouldIntercept 决定是否解密 CONNECT 隧道。目标端口
+// 不在 MitmPorts 内的连接按原始 TCP 转发：它们几乎都是
+// 不会发送 TLS ClientHello 的私有 TCP 协议，中间人握手会
+// 一直挂起直到客户端超时，应用随即报网络故障。
 func (p *Proxy) shouldIntercept(req *http.Request) bool {
 	if req == nil || p.opts.Config == nil {
 		return true
 	}
 	peer := p.recordConnect(req.RemoteAddr, req.Host)
-	ports := p.opts.Config().MitmPorts
+	cfg := p.opts.Config()
+	// 配置为“不解密”的主机会先于端口列表判断，
+	// 直接按原始 TCP 转发：它们的 TLS 必须端到端，
+	// 这样使用自带证书库校验的客户端才能正常工作。
+	if rules.HostsAny(req.Host, cfg.MitmBypassHosts) {
+		p.noteBypass(req.Host, peer.process)
+		return false
+	}
+	ports := cfg.MitmPorts
 	if len(ports) == 0 {
 		p.noteIntercept(req.Host, peer.process)
 		return true
@@ -465,10 +477,10 @@ func (p *Proxy) shouldIntercept(req *http.Request) bool {
 	return false
 }
 
-// noteIntercept records that a CONNECT was decrypted. Without it the runtime
-// log is silent for a healthy tunnel: only failures and passthroughs are
-// visible, so "the app never reached the proxy" and "it reached the proxy but
-// no rule matched" look identical. One line per target/process per minute.
+// noteIntercept 记录一次 CONNECT 已解密。没有它，运行日志
+// 对正常隧道完全沉默：只有失败和直通可见，
+// “程序根本没连到代理”和“连到了代理但没有规则匹配”
+// 看起来一模一样。每个目标/进程每分钟最多一条。
 func (p *Proxy) noteIntercept(target, process string) {
 	now := time.Now()
 	key := target + "|" + process
@@ -503,17 +515,17 @@ func (p *Proxy) noteIntercept(target, process string) {
 	log.Printf("解密 %s%s", target, note)
 }
 
-// recordConnect remembers which target a client socket asked for. The HTTP
-// server gives a CONNECT request the client's address, which is exactly the
-// "host" field that go-mitmproxy logs when the TLS handshake later fails.
+// recordConnect 记住客户端套接字请求的目标。HTTP
+// 服务器给 CONNECT 请求的地址正是客户端地址，也就是
+// go-mitmproxy 在 TLS 握手失败时记录的 "host" 字段。
 func (p *Proxy) recordConnect(clientAddr, target string) connectPeer {
 	peer := connectPeer{target: target}
 	if clientAddr == "" || target == "" {
 		return peer
 	}
 	now := time.Now()
-	// Resolve the owning process before taking the lock: it performs two
-	// Windows API calls and must not serialize other CONNECTs.
+	// 先在加锁前解析所属进程：它会执行两次
+	// Windows API 调用，不能因此串行化其他 CONNECT。
 	peer.process = clientproc.Describe(p.realPeer(clientAddr))
 	p.connectMu.Lock()
 	defer p.connectMu.Unlock()
@@ -526,8 +538,8 @@ func (p *Proxy) recordConnect(clientAddr, target string) connectPeer {
 	if len(p.connectTo) <= 2048 {
 		return peer
 	}
-	// A busy browser opens many short-lived tunnels. Drop entries older than a
-	// few minutes instead of letting the map grow for the whole session.
+	// 繁忙的浏览器会打开大量短命隧道。淘汰超过几分钟的条目，
+	// 而不是让这张表在整个会话中持续增长。
 	cutoff := now.Add(-10 * time.Minute)
 	for addr, at := range p.connectAt {
 		if at.Before(cutoff) {
@@ -536,22 +548,22 @@ func (p *Proxy) recordConnect(clientAddr, target string) connectPeer {
 		}
 	}
 	if len(p.connectTo) > 8192 {
-		// Something is wrong (or the client keeps sockets open for hours);
-		// resetting is cheaper than an unbounded map.
+		// 出现异常（或客户端把套接字保持了数小时）；
+		// 直接重置比让表无限增长更划算。
 		p.connectTo = make(map[string]connectPeer)
 		p.connectAt = make(map[string]time.Time)
 	}
 	return peer
 }
 
-// ConnectTarget returns the CONNECT target last seen for a client address.
+// ConnectTarget 返回客户端地址最近一次请求的 CONNECT 目标。
 func (p *Proxy) ConnectTarget(clientAddr string) string {
 	target, _ := p.ConnectPeer(clientAddr)
 	return target
 }
 
-// ConnectPeer returns the CONNECT target and the owning process of a client
-// connection, e.g. ("html.workec.com:443", "Ec.exe pid 1234").
+// ConnectPeer 返回客户端连接的 CONNECT 目标及所属进程，
+// 例如 ("html.workec.com:443", "Ec.exe pid 1234")。
 func (p *Proxy) ConnectPeer(clientAddr string) (string, string) {
 	p.connectMu.Lock()
 	defer p.connectMu.Unlock()
@@ -571,9 +583,9 @@ func hostPort(hostport string) (int, bool) {
 	return port, true
 }
 
-// noteTunnel counts passthrough connections and writes at most one log line per
-// target per minute, so a busy IM channel cannot flood the runtime log while the
-// user still sees which endpoints were skipped and why.
+// noteTunnel 统计直通连接，同一目标每分钟最多写一行日志，
+// 这样繁忙的 IM 通道不会刷爆运行日志，
+// 用户又能看到哪些端点被跳过以及原因。
 func (p *Proxy) noteTunnel(target string) {
 	now := time.Now()
 	p.tunnelMu.Lock()
@@ -591,38 +603,72 @@ func (p *Proxy) noteTunnel(target string) {
 	log.Printf("直通 %s：端口不在解密列表内，按原始 TCP 转发，内容不会出现在记录中", target)
 }
 
-// noteSocksDirect reports a SOCKS5 target that is not TLS/HTTP, so it is
-// relayed without inspection. Without this line a working IM channel that
-// cannot be parsed as HTTP is indistinguishable from a channel that never
-// reached the proxy at all.
-func (p *Proxy) noteSocksDirect(host string, port int) {
-	target := net.JoinHostPort(host, strconv.Itoa(port))
+// noteBypass 报告一个被配置为“不解密”的主机。应用
+// 通过端到端隧道继续工作，但调用方应看到该主机
+// 为何从不出现在记录列表里。
+func (p *Proxy) noteBypass(target, process string) {
 	now := time.Now()
+	key := "bypass|" + target + "|" + process
 	p.tunnelMu.Lock()
+	p.tunnelCount++
 	if p.tunnelSeen == nil {
 		p.tunnelSeen = make(map[string]time.Time)
 	}
-	last, seen := p.tunnelSeen[target]
+	last, seen := p.tunnelSeen[key]
 	if seen && now.Sub(last) < time.Minute {
 		p.tunnelMu.Unlock()
 		return
 	}
-	p.tunnelSeen[target] = now
+	p.tunnelSeen[key] = now
 	p.tunnelMu.Unlock()
+	who := ""
+	if process != "" {
+		who = "（" + process + "）"
+	}
+	log.Printf("直通 %s%s：已配置为不解密该主机，按原始 TCP 转发（TLS 端到端，内容不会出现在记录中）", target, who)
+}
+
+// noteSocksDirect 报告一个未经检查直接转发的 SOCKS5 目标。
+// 没有这行日志，一个无法按 HTTP 解析的正常 IM 通道，
+// 和一个根本没连到代理的通道无法区分。
+// 目标命中“不解密”主机列表时 bypassed 为 true。
+func (p *Proxy) noteSocksDirect(host string, port int, bypassed bool) {
+	target := net.JoinHostPort(host, strconv.Itoa(port))
+	now := time.Now()
+	key := target
+	if bypassed {
+		key = "bypass|" + target
+	}
+	p.tunnelMu.Lock()
+	p.tunnelCount++
+	if p.tunnelSeen == nil {
+		p.tunnelSeen = make(map[string]time.Time)
+	}
+	last, seen := p.tunnelSeen[key]
+	if seen && now.Sub(last) < time.Minute {
+		p.tunnelMu.Unlock()
+		return
+	}
+	p.tunnelSeen[key] = now
+	p.tunnelMu.Unlock()
+	if bypassed {
+		log.Printf("直通（SOCKS5，不解密）%s：已配置为不解密该主机，按原始 TCP 转发（TLS 端到端）", target)
+		return
+	}
 	log.Printf("直通（SOCKS5）%s：不是 TLS/HTTP，按原始 TCP 转发，内容不会出现在记录中", target)
 }
 
-// Tunneled returns how many CONNECT tunnels were relayed without decryption.
+// Tunneled 返回未解密直接转发的 CONNECT 隧道数量。
 func (p *Proxy) Tunneled() int {
 	p.tunnelMu.Lock()
 	defer p.tunnelMu.Unlock()
 	return p.tunnelCount
 }
 
-// noteResult logs the first completed request for a host each minute. Without
-// it the runtime log only shows failures, so "EC works" and "EC never reaches
-// the proxy" look the same when the capture list is empty. One line per host
-// keeps a busy page from flooding the size-capped log.
+// noteResult 为每个主机每分钟记录一次首个完成的请求。没有它，
+// 运行日志只有失败，导致“EC 正常”和“EC 根本没连到
+// 代理”在记录列表为空时看起来一样。每个主机一条，
+// 避免繁忙页面刷满有大小上限的日志。
 func (p *Proxy) noteResult(rec model.Record, process string, elapsed time.Duration) {
 	if rec.Host == "" || rec.Status == 0 {
 		return
@@ -630,8 +676,8 @@ func (p *Proxy) noteResult(rec model.Record, process string, elapsed time.Durati
 	now := time.Now()
 	key := rec.Host
 	if process != "" {
-		// EC.exe and ECPhone.exe share scrmgw.workec.com. Keying by process
-		// keeps one healthy client from hiding a broken sibling for a minute.
+		// EC.exe 与 ECPhone.exe 共用 scrmgw.workec.com。按进程区分，
+		// 避免一个正常的客户端把同门兄弟的故障掩盖一分钟。
 		key += ":" + process
 	}
 	p.tunnelMu.Lock()
@@ -654,17 +700,17 @@ func (p *Proxy) noteResult(rec model.Record, process string, elapsed time.Durati
 	if proto == "" {
 		proto = "HTTP"
 	}
-	// The elapsed time is measured until the upstream body has been fully
-	// received. It is what tells a slow origin apart from a delivery failure:
-	// the delivery itself is reported separately by noteSent.
+	// 耗时测量到上游响应体完整接收为止。
+	// 它用来区分源站慢和回传失败：
+	// 回传本身由 noteSent 单独报告。
 	log.Printf("捕获成功 %s %s → %d（%s，%d B，%s）%s", rec.Method, p.logURL(rec.URL), rec.Status, proto, rec.RespSize, shortDuration(elapsed), where)
 }
 
-// noteSent reports that the response body was read through to the client side
-// of the proxy. go-mitmproxy fires the Response hook before it writes anything
-// to the client, so "捕获成功" alone cannot tell whether EC actually received
-// the answer. Successful deliveries are throttled per host+process; a short
-// body is always reported because that is a real write-back failure.
+// noteSent 报告响应体已完整写到客户端一侧。
+// go-mitmproxy 在向客户端写入任何内容之前就触发 Response 钩子，
+// 所以单凭“捕获成功”无法判断 EC 是否真的收到了
+// 响应。成功回传按 主机+进程 节流；回传不完整
+// 总是报告，因为那是真正的写回失败。
 func (p *Proxy) noteSent(method, rawURL, host, process string, status int, sent, expected int64, bodyless bool, elapsed time.Duration) {
 	if host == "" {
 		return
@@ -702,9 +748,9 @@ func (p *Proxy) noteSent(method, rawURL, host, process string, status int, sent,
 	log.Printf("响应已回传 %s %s → %d（%s，%s）%s", method, url, status, size, shortDuration(elapsed), where)
 }
 
-// logURL applies the configured query redaction to a URL before it is written
-// to the runtime log. Record entries are redacted later in finalizeRecord, but
-// these diagnostics are printed earlier.
+// logURL 在把 URL 写入运行日志前应用配置的查询参数脱敏。
+// 记录条目稍后在 finalizeRecord 中脱敏，
+// 而这些诊断日志打印得更早。
 func (p *Proxy) logURL(rawURL string) string {
 	if rawURL == "" || p.opts.Config == nil {
 		return rawURL
@@ -749,9 +795,9 @@ func formatBytes(n int64) string {
 	}
 }
 
-// noteWS logs when a captured WebSocket is established. Those flows never go
-// through Response, so without this the log is silent for a host that only
-// holds a socket (EC's phone helper behaves like that).
+// noteWS 在捕获到 WebSocket 建立时写日志。这类流程不经过
+// Response，因此没有它，只维持套接字的主机会在日志里
+// 完全沉默（EC 的手机插件就是这种）。
 func (p *Proxy) noteWS(rec model.Record, process string) {
 	if rec.Host == "" {
 		return
@@ -776,7 +822,7 @@ func (p *Proxy) noteWS(rec model.Record, process string) {
 	log.Printf("WebSocket 已建立 %s%s", rec.URL, where)
 }
 
-// Stop closes the listener and flushes pending records.
+// Stop 关闭监听并刷出待处理记录。
 func (p *Proxy) Stop() error {
 	select {
 	case <-p.stop:
@@ -803,7 +849,7 @@ func (p *Proxy) Stop() error {
 	return err
 }
 
-// Pending reports how many flows have not finalized yet.
+// Pending 返回尚未完成的流程数量。
 func (p *Proxy) Pending() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -858,9 +904,9 @@ type addon struct {
 
 func (a *addon) Requestheaders(f *mp.Flow) {
 	if f.Request == nil || f.Request.Method == http.MethodConnect {
-		// A CONNECT flow is only the tunnel: the real requests inside it are
-		// recorded as their own flows after decryption. Tunnelled (undecrypted)
-		// connections have no HTTP content to show at all.
+		// CONNECT 流程只是隧道本身：隧道里的真实请求会在
+		// 解密后作为独立流程记录。直通（未解密）的连接
+		// 没有任何 HTTP 内容可展示。
 		return
 	}
 	cfg := a.owner.opts.Config()
@@ -953,10 +999,10 @@ func (a *addon) Response(f *mp.Flow) {
 		_, process := a.peerOf(f)
 		a.owner.noteResult(st.rec, process, time.Since(st.start))
 		if f.Response != nil && f.Response.BodyReader == nil {
-			// go-mitmproxy writes a small buffered body with a plain
-			// res.Write after all hooks have run, which gives us no chance to
-			// see the result. Moving the same bytes to BodyReader routes them
-			// through its copyStream loop, so sentBody can report delivery.
+			// go-mitmproxy 对所有钩子跑完后，会用普通的
+			// res.Write 写小体积缓冲体，我们没机会看到结果。
+			// 把同样的字节移到 BodyReader，就会走它的
+			// copyStream 循环，sentBody 因此可以报告回传情况。
 			body := f.Response.Body
 			f.Response.Body = nil
 			f.Response.BodyReader = a.wrapSent(f, bytes.NewReader(body))
@@ -965,11 +1011,11 @@ func (a *addon) Response(f *mp.Flow) {
 	a.finalize(f, st, true)
 }
 
-// StreamResponseModifier wraps the body that go-mitmproxy is about to write to
-// the client. The Response hook has already fired by then, so this is the only
-// place that can tell "the origin answered 200" apart from "EC received the
-// 200". A body that is cut short (client closed, write failed) never reaches
-// EOF, which is exactly the delivery failure this is looking for.
+// StreamResponseModifier 包装 go-mitmproxy 即将写给客户端的
+// 响应体。此时 Response 钩子已经触发，因此这里是唯一能区分
+// “源站回了 200”和“EC 收到了这个
+// 200”的地方。被截断的响应体（客户端关闭、写入失败）永远到不了
+// EOF，而这正是我们要找的回传失败。
 func (a *addon) StreamResponseModifier(f *mp.Flow, r io.Reader) io.Reader {
 	if r == nil || f == nil || f.Request == nil || f.Response == nil {
 		return r
@@ -983,15 +1029,15 @@ func (a *addon) StreamResponseModifier(f *mp.Flow, r io.Reader) io.Reader {
 	return a.wrapSent(f, r)
 }
 
-// wrapSent counts the bytes of a response body that is being written to the
-// client and reports delivery when the body ends.
+// wrapSent 统计正在写给客户端的响应体字节数，
+// 并在响应体结束时报告回传情况。
 func (a *addon) wrapSent(f *mp.Flow, r io.Reader) io.Reader {
 	rawURL := flowURL(f)
 	host := flowHost(f, rawURL)
 	_, process := a.peerOf(f)
-	// HEAD, 1xx, 204 and 304 never carry a body; their Content-Length (when
-	// present) describes the resource, not what is written, so comparing it
-	// would report a false short write.
+	// HEAD、1xx、204 和 304 永远没有响应体；它们的 Content-Length
+	// （如果有）描述的是资源本身而非实际写出的内容，拿它来比较
+	// 会误报回传不完整。
 	bodyless := f.Request.Method == http.MethodHead || f.Response.StatusCode < 200 ||
 		f.Response.StatusCode == http.StatusNoContent || f.Response.StatusCode == http.StatusNotModified
 	expected := int64(-1)
@@ -1016,8 +1062,8 @@ func (a *addon) wrapSent(f *mp.Flow, r io.Reader) io.Reader {
 	}
 }
 
-// sentBody counts the response bytes handed to the client and reports the
-// count once the body ends.
+// sentBody 统计交给客户端的响应字节数，
+// 并在响应体结束时报告计数。
 type sentBody struct {
 	r        io.Reader
 	owner    *Proxy
@@ -1047,9 +1093,9 @@ func (a *addon) RequestError(f *mp.Flow, err error) {
 	msg := err.Error()
 	st := a.mutate(f, func(st *pending) { st.rec.Error = msg })
 	if st != nil {
-		// Only captured flows reach here, so this stays quiet for the
-		// unrelated apps that share the proxy. Seeing the target and process
-		// is what tells EC's own failures apart from VS Code's.
+		// 只有被捕获的流程会到这里，因此共用代理的
+		// 无关应用不会产生日志。看到目标和进程，
+		// 才能把 EC 自己的失败和 VS Code 的失败区分开。
 		target, process := a.peerOf(f)
 		where := ""
 		if target != "" {
@@ -1069,10 +1115,10 @@ func (a *addon) RequestError(f *mp.Flow, err error) {
 	a.finalize(f, st, true)
 }
 
-// clientCancelNote recognises errors caused by the client dropping the
-// connection (a page reload, navigation, or a cancelled fetch). They are
-// reported by the HTTP client as if the upstream failed, which made a normal
-// reload look like a proxy bug.
+// clientCancelNote 识别由客户端主动断开导致的错误
+// （页面刷新、跳转或取消的请求）。HTTP 客户端会把它们
+// 报告得像上游失败，导致一次普通刷新
+// 看上去像代理故障。
 func clientCancelNote(err error) string {
 	if err == nil {
 		return ""
@@ -1092,8 +1138,8 @@ func clientCancelNote(err error) string {
 	return ""
 }
 
-// peerOf returns the CONNECT target and owning process of the flow's client
-// connection, when they are known.
+// peerOf 返回流程客户端连接的 CONNECT 目标及所属进程，
+// 未知时返回空。
 func (a *addon) peerOf(f *mp.Flow) (string, string) {
 	if f == nil || f.ConnContext == nil || f.ConnContext.ClientConn == nil || f.ConnContext.ClientConn.Conn == nil {
 		return "", ""
@@ -1106,7 +1152,7 @@ func (a *addon) WebSocketStart(f *mp.Flow) {
 	rawURL := websocketURL(f)
 	host := flowHost(f, rawURL)
 	if !rules.Match(cfg.Rules, "GET", rawURL, host) {
-		// Mark this flow as ignored so WebSocketMessage/End do not create it.
+		// 把此流程标记为 ignored，避免 WebSocketMessage/End 又创建它。
 		a.owner.mu.Lock()
 		a.owner.pending[f.Id.String()] = &pending{finalized: true}
 		a.owner.mu.Unlock()
@@ -1156,7 +1202,7 @@ func (a *addon) WebSocketMessage(f *mp.Flow) {
 			st.rec.RespSize += int64(wm.Size)
 		}
 	})
-	// Keep the list row growing while the socket is open.
+	// 套接字保持打开期间，让列表行持续增长。
 	a.finalize(f, st, false)
 }
 
@@ -1164,15 +1210,15 @@ func (a *addon) WebSocketEnd(f *mp.Flow) {
 	a.owner.mu.Lock()
 	st := a.owner.pending[f.Id.String()]
 	if st != nil && st.finalized {
-		// Unmatched sockets only carry the "ignore" marker.
+		// 未匹配的套接字只带 "ignore" 标记。
 		delete(a.owner.pending, f.Id.String())
 	}
 	a.owner.mu.Unlock()
 	a.finalize(f, st, true)
 }
 
-// mutate runs fn on the pending state of f while holding the lock. It returns
-// nil when the flow is not recorded or already finalized.
+// mutate 在持锁状态下对 f 的待处理状态执行 fn。
+// 流程未被记录或已经定稿时返回 nil。
 func (a *addon) mutate(f *mp.Flow, fn func(st *pending)) *pending {
 	a.owner.mu.Lock()
 	defer a.owner.mu.Unlock()
@@ -1273,13 +1319,13 @@ func truncate(s string, max int64) string {
 	return s[:cut] + fmt.Sprintf("\n...[截断，共 %d 字节]", len(s))
 }
 
-// bodyForView turns raw body bytes into a string the UI can show.
+// bodyForView 把原始响应体字节转成界面可显示的字符串。
 //
-// Bodies are stored as strings, but not every body is text: images, protobuf
-// and compressed payloads are not valid UTF-8. The IPC layer (encoding/json/v2)
-// refuses to encode invalid UTF-8, so a single binary body made GetFlow fail
-// and the detail panel appear frozen. Decode GBK text (common for Chinese
-// services) and label anything else instead of passing the bytes through.
+// 响应体以字符串保存，但并非所有响应体都是文本：图片、protobuf
+// 和压缩数据都不是合法 UTF-8。IPC 层（encoding/json/v2）
+// 拒绝编码非法 UTF-8，一个二进制响应体就会让 GetFlow 失败，
+// 详情面板看起来像卡死。这里尝试按 GBK 解码文本（中文服务常见），
+// 其余内容标明类型，而不是原样透传字节。
 func bodyForView(body, contentType string, headers model.HeaderMap) string {
 	if body == "" || utf8.ValidString(body) {
 		return body
@@ -1368,11 +1414,11 @@ func headerMapsEqual(a, b model.HeaderMap) bool {
 	return true
 }
 
-// websocketURL derives the ws:// or wss:// URL of a WebSocket flow.
+// websocketURL 推导 WebSocket 流程的 ws:// 或 wss:// 地址。
 //
-// go-mitmproxy hands WebSocketStart the CONNECT flow when a plain ws://
-// connection is tunnelled through the proxy, so the path of the handshake is
-// not available in that case. The host is still recorded.
+// 明文 ws:// 经代理隧道转发时，go-mitmproxy 交给 WebSocketStart
+// 的是 CONNECT 流程，因此拿不到握手的路径。
+// 这种情况下仍会记录主机。
 func websocketURL(f *mp.Flow) string {
 	if f.Request == nil {
 		return ""

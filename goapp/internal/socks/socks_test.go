@@ -144,7 +144,7 @@ func TestTLSGoesThroughProxy(t *testing.T) {
 			}
 		}
 		_, _ = c.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n"))
-		// Echo the tunneled bytes so the client can verify the tunnel.
+		// 回显隧道字节，让客户端验证隧道。
 		_, _ = io.Copy(c, br)
 	}()
 

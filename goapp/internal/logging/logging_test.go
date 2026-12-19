@@ -30,7 +30,7 @@ func TestSetupWritesAndResets(t *testing.T) {
 		t.Fatalf("log content = %q", data)
 	}
 
-	// Crossing the cap deletes the old content: no backups are kept.
+	// 超过上限会删除旧内容：不保留备份。
 	w.maxBytes = int64(len("hello\n"))
 	if _, err := w.Write([]byte("second\n")); err != nil {
 		t.Fatal(err)
@@ -90,9 +90,9 @@ func (brokenWriter) Write(p []byte) (int, error) {
 	return 0, errors.New("invalid handle")
 }
 
-// A Windows GUI process has no usable stderr. io.MultiWriter stops at the
-// first failing writer, which made log.SetOutput drop every line before it
-// reached the file. teeWriter must keep writing to the file regardless.
+// Windows GUI 进程没有可用的 stderr。io.MultiWriter 会在
+// 第一个失败的 writer 处停止，导致 log.SetOutput 在每行到达文件前
+// 就把它丢掉。teeWriter 无论控制台如何都必须继续写文件。
 func TestTeeWriterKeepsFileWhenConsoleFails(t *testing.T) {
 	dir := t.TempDir()
 	w := &Writer{dir: dir, name: "httplog.log", maxBytes: 1 << 20}
@@ -133,7 +133,7 @@ func TestRejectHookCountsOnlyCertificateAlerts(t *testing.T) {
 		t.Fatalf("certificate alerts = %d, want 2", got)
 	}
 
-	// An upstream handshake alert is not the client rejecting our CA.
+	// 上游握手告警不是客户端拒绝我们的 CA。
 	fire("remote error: tls: unknown certificate authority", "Proxy.attacker.httpsTlsDialUpstream")
 	if got := TLSRejects(); got != 2 {
 		t.Fatalf("upstream alert counted: %d", got)
@@ -208,9 +208,9 @@ func TestRejectHookIgnoresUncapturedHosts(t *testing.T) {
 	}
 }
 
-// A browser opens speculative sockets and drops the unused ones. The proxy
-// kernel reports those as read resets, which look like certificate failures
-// unless the line says otherwise.
+// 浏览器会开预连接套接字并丢弃未使用的。代理
+// 内核把这些报告为读重置，看起来像证书失败，
+// 除非日志里另有说明。
 func TestTLSAbortNoteExplainsSilentResets(t *testing.T) {
 	benign := []string{
 		"EOF",
@@ -224,7 +224,7 @@ func TestTLSAbortNoteExplainsSilentResets(t *testing.T) {
 			t.Errorf("no note for %q", msg)
 		}
 	}
-	// A real certificate alert must keep pointing at the CA.
+	// 真正的证书告警仍必须指向 CA。
 	if note := tlsAbortNote("remote error: tls: unknown certificate"); note != "" {
 		t.Fatalf("certificate alert annotated as benign: %q", note)
 	}

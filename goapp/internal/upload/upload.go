@@ -1,6 +1,6 @@
-// Package upload reports the JSONL archives to a remote collector. It runs on
-// a timer, also fires as soon as the local logs pass a size threshold, and
-// deletes the uploaded files only after the collector accepts them.
+// upload 包把 JSONL 归档上报到远程收集端。它按定时器
+// 运行，本地日志超过大小阈值时也会立即触发，
+// 并且只有收集端接受后才删除已上传文件。
 package upload
 
 import (
@@ -24,33 +24,33 @@ import (
 )
 
 const (
-	// tickInterval is how often the reporter checks the local logs. It is a
-	// poll interval, not the configured upload cadence.
+	// tickInterval 是上报器检查本地日志的间隔。它是
+	// 轮询间隔，不是配置的上报周期。
 	tickInterval = 15 * time.Second
-	// defaultRequestTimeout applies when the config leaves timeoutSeconds
-	// unset. One report may be a large backlog, so allow a slow uplink.
+	// defaultRequestTimeout 在配置未设置 timeoutSeconds 时生效。
+	// 一次上报可能包含大量积压，因此要容忍慢速上行。
 	defaultRequestTimeout = 300 * time.Second
-	// singleUploadThreshold isolates big archives: anything larger is sent in
-	// its own POST so one slow file cannot hold up the rest of the backlog.
+	// singleUploadThreshold 用于隔离大归档：超过它的文件
+	// 单独 POST，避免一个慢文件拖住其余积压。
 	singleUploadThreshold = 1 << 20 // 1 MiB
 	userAgent             = "httplog/0.1.4"
 )
 
-// Options wires the reporter to the capture store.
+// Options 把上报器接到抓包存储。
 type Options struct {
-	// Config returns the live configuration, so changes apply without a restart.
+	// Config 返回实时配置，配置变更无需重启即可生效。
 	Config func() config.Config
-	// Snapshot flushes and closes the active archive, then lists every log file.
+	// Snapshot 刷新并关闭当前归档，然后列出所有日志文件。
 	Snapshot func() ([]string, int64, error)
-	// Stats reports how many files and bytes are waiting.
+	// Stats 报告等待上报的文件数和字节数。
 	Stats func() (int, int64)
-	// Remove deletes the files that were reported successfully.
+	// Remove 删除已成功上报的文件。
 	Remove func([]string) error
-	// OnStatus is called whenever the reporting state changes.
+	// 上报状态变化时调用 OnStatus。
 	OnStatus func(model.UploadStatus)
 }
 
-// Server is the log reporter.
+// Server 是日志上报器。
 type Server struct {
 	opts   Options
 	client *http.Client
@@ -65,7 +65,7 @@ type Server struct {
 	stop     chan struct{}
 }
 
-// New creates a reporter. Call Start to begin the background loop.
+// New 创建上报器。调用 Start 开始后台循环。
 func New(opts Options) *Server {
 	return &Server{
 		opts:   opts,
@@ -75,7 +75,7 @@ func New(opts Options) *Server {
 	}
 }
 
-// Start begins polling the archives.
+// Start 开始轮询归档。
 func (s *Server) Start() {
 	s.mu.Lock()
 	if s.started {
@@ -88,7 +88,7 @@ func (s *Server) Start() {
 	go s.loop()
 }
 
-// Stop ends the background loop. Logs are left untouched.
+// Stop 结束后台循环，不改动日志。
 func (s *Server) Stop() {
 	s.mu.Lock()
 	if !s.started {
@@ -100,8 +100,8 @@ func (s *Server) Stop() {
 	s.mu.Unlock()
 }
 
-// Kick re-evaluates the conditions right away, for example after the settings
-// page saved a new endpoint.
+// Kick 立即重新评估条件，例如设置页保存了新的
+// 上报地址之后。
 func (s *Server) Kick() {
 	select {
 	case s.kick <- struct{}{}:
@@ -147,7 +147,7 @@ func (s *Server) maybeReport() {
 	s.report(cfg)
 }
 
-// report uploads the current archives and deletes them on success.
+// report 上传当前归档，成功后删除。
 func (s *Server) report(cfg config.Upload) model.UploadResult {
 	s.reportMu.Lock()
 	defer s.reportMu.Unlock()
@@ -220,7 +220,7 @@ func (s *Server) publish() {
 	s.opts.OnStatus(s.Status())
 }
 
-// Status returns the current reporting snapshot plus what is still waiting.
+// Status 返回当前上报状态快照以及仍在等待的内容。
 func (s *Server) Status() model.UploadStatus {
 	cfg := s.opts.Config().Upload
 	st := model.UploadStatus{Enabled: cfg.Enabled, URL: cfg.URL}
@@ -240,7 +240,7 @@ func (s *Server) Status() model.UploadStatus {
 	return st
 }
 
-// ReportNow uploads the archives immediately, ignoring the schedule.
+// ReportNow 立即上传归档，忽略定时计划。
 func (s *Server) ReportNow() model.UploadResult {
 	cfg := s.opts.Config().Upload
 	if strings.TrimSpace(cfg.URL) == "" {
@@ -298,15 +298,15 @@ func (s *Server) post(files []string, cfg config.Upload) error {
 	return nil
 }
 
-// uploadBatch is one POST: either a single archive above
-// singleUploadThreshold or a group of smaller archives.
+// uploadBatch 是一次 POST：要么是超过
+// singleUploadThreshold 的单个归档，要么是一组较小的归档。
 type uploadBatch struct {
 	files []string
 	bytes int64
 }
 
-// makeBatches groups small archives together but sends every archive larger
-// than 1 MiB alone, so a slow upload cannot block unrelated files.
+// makeBatches 把小归档合并成批，但每个大于 1 MiB 的
+// 归档单独发送，避免慢上传阻塞无关文件。
 func makeBatches(files []string) []uploadBatch {
 	var (
 		small      []string
@@ -316,7 +316,7 @@ func makeBatches(files []string) []uploadBatch {
 	for _, name := range files {
 		info, err := os.Stat(name)
 		if err != nil {
-			// Surface the read error for this file without blocking others.
+			// 报告该文件的读取错误，但不阻塞其他文件。
 			large = append(large, uploadBatch{files: []string{name}})
 			continue
 		}
@@ -334,8 +334,8 @@ func makeBatches(files []string) []uploadBatch {
 	return append(batches, large...)
 }
 
-// requestTimeout returns the configured per-report deadline, falling back to
-// the default when the option is unset or invalid.
+// requestTimeout 返回配置的单次上报超时，
+// 未设置或无效时回落到默认值。
 func requestTimeout(cfg config.Upload) time.Duration {
 	seconds := cfg.TimeoutSeconds
 	if seconds <= 0 {
@@ -344,14 +344,14 @@ func requestTimeout(cfg config.Upload) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// successResponse reports whether the collector confirmed receipt. Local logs
-// are deleted only when the endpoint returns the literal "success" string,
-// either as the whole body or as the value of a JSON "success" field. Any
-// other response keeps the files so a rejected or lost upload cannot cause
-// data loss.
+// successResponse 报告收集端是否确认收到。只有
+// 端点返回字面量 "success" 字符串时（整个响应体，
+// 或 JSON "success" 字段的值），才删除本地日志。其他
+// 任何响应都保留文件，避免被拒绝或丢失的上传造成
+// 数据丢失。
 //
-// Accepted:   success        {"success":"success"}
-// Rejected:   {"ok":true}    {"success":true}    {"code":200}    <html>…
+// 接受：  success        {"success":"success"}
+// 拒绝：  {"ok":true}    {"success":true}    {"code":200}    <html>…
 func successResponse(status int, body []byte) (bool, string) {
 	if status == http.StatusRequestEntityTooLarge {
 		return false, "HTTP 413（请求体过大，检查反向代理 client_max_body_size）"

@@ -18,16 +18,16 @@ import (
 )
 
 const (
-	// maxUploadBytes caps one request. It is intentionally generous: the
-	// client may batch a backlog of daily JSONL archives into a single POST.
+	// maxUploadBytes 限制单个请求的大小。故意放宽：客户端
+	// 可能把积压的多天 JSONL 归档合并成一次 POST。
 	maxUploadBytes = 1 << 30 // 1 GiB
 	filePerm       = 0o644
 	dirPerm        = 0o755
 )
 
-// uploadHandler receives the multipart archives sent by Httplog. Every part
-// with a filename is stored in dir; parts without a filename (regular form
-// fields) are ignored.
+// uploadHandler 接收 Httplog 发来的 multipart 归档。每个
+// 带文件名的 part 都会存到 dir；不带文件名的 part（普通表单
+// 字段）会被忽略。
 type uploadHandler struct {
 	token          string
 	dir            string
@@ -43,7 +43,7 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	remote := h.clientIP(r)
 	if header := r.Header.Get("Authorization"); !validBearer(header, h.token) {
-		// Record the failure without ever writing the supplied credentials.
+		// 记录失败原因，但绝不写入请求携带的凭证。
 		h.log.Printf("认证失败：%s from %s（%s %s）",
 			authFailureReason(header), remote, r.Method, r.URL.Path)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="httplog"`)
@@ -134,12 +134,12 @@ func (h *uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, "success")
 }
 
-// clientIP returns the caller's address. Headers are only honored when the
-// direct peer is a configured proxy; otherwise anyone could spoof them.
+// clientIP 返回调用方地址。只有当直接对端是已配置的代理时
+// 才信任这些请求头，否则任何人都能伪造。
 //
-// X-Forwarded-For is read from right to left: the rightmost entries are the
-// proxies that appended to it, and the first address that is not itself a
-// trusted proxy is the client.
+// X-Forwarded-For 从右往左读取：最右边的条目是
+// 追加该头的代理，第一个本身不是受信任代理的地址
+// 就是客户端。
 func (h *uploadHandler) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -185,8 +185,8 @@ func (h *uploadHandler) isTrustedProxy(ip net.IP) bool {
 	return false
 }
 
-// validBearer compares the Authorization header with the configured token in
-// constant time. The scheme is matched case-insensitively, as RFC 7235 allows.
+// validBearer 以常量时间比较 Authorization 头与配置的 token。
+// scheme 按 RFC 7235 允许的方式不区分大小写匹配。
 func validBearer(header, token string) bool {
 	const prefix = "bearer "
 	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
@@ -196,8 +196,8 @@ func validBearer(header, token string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 }
 
-// authFailureReason explains a rejected request for the log. It only looks at
-// the header shape, so the token itself is never written to disk.
+// authFailureReason 为日志解释请求被拒绝的原因。它只看
+// 请求头形式，因此 token 本身永远不会写入磁盘。
 func authFailureReason(header string) string {
 	header = strings.TrimSpace(header)
 	switch {
@@ -210,8 +210,8 @@ func authFailureReason(header string) string {
 	}
 }
 
-// safeFileName strips directories and control characters so a client can
-// never escape the save directory, while keeping the original name otherwise.
+// safeFileName 去掉目录和控制字符，让客户端
+// 永远无法逃出保存目录，其余部分保留原文件名。
 func safeFileName(raw string) string {
 	name := strings.ReplaceAll(raw, `\`, "/")
 	name = path.Base(name)
@@ -249,10 +249,10 @@ func truncateUTF8(s string, max int) string {
 	return s[:max]
 }
 
-// createUnique opens a new file without ever overwriting an existing one.
-// Collisions get a numeric suffix: ec-2026-11-28.jsonl, ec-2026-11-28-1.jsonl,
-// ec-2026-11-28-2.jsonl, ... O_EXCL also makes this safe across concurrent
-// requests.
+// createUnique 打开新文件，绝不覆盖已存在的文件。
+// 重名时加数字后缀：ec-2026-11-28.jsonl、ec-2026-11-28-1.jsonl、
+// ec-2026-11-28-2.jsonl……O_EXCL 也让它在并发
+// 请求下安全。
 func createUnique(dir, name string) (*os.File, string, error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)

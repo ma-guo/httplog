@@ -16,17 +16,17 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/model"
 )
 
-// maxArchiveBytes is the point where the active archive is closed and the
-// next record goes to a numbered file, keeping individual logs uploadable.
+// maxArchiveBytes 是关闭当前归档、把下一条记录写入
+// 编号文件的阈值，保证单个日志文件可上传。
 const maxArchiveBytes int64 = 5 << 20 // 5 MiB
 
-// Store keeps a bounded in-memory ring, appends every record to a per-day
-// JSONL archive that rotates at maxArchiveBytes, and exports JSONL and HAR.
+// Store 维护有上限的内存环形缓冲区，把每条记录追加到按天
+// 切分的 JSONL 归档（达到 maxArchiveBytes 时轮转），并支持导出 JSONL 和 HAR。
 //
-// The ring uses a fixed backing slice indexed by position modulo capacity.
-// Position 0 is the oldest record still resident, ID is position+1, and seq is
-// the next position. That makes append O(1) even at the 100k scale: growing
-// past the cap overwrites the oldest slot instead of copying the whole slice.
+// 环形缓冲区使用固定底层切片，以位置对容量取模作为下标。
+// 位置 0 是仍在内存中的最旧记录，ID 为位置 + 1，seq 是
+// 下一个位置。这让追加在 10 万条规模下仍是 O(1)：超过
+// 上限时覆盖最旧的槽位，而不是复制整个切片。
 type Store struct {
 	mu         sync.RWMutex
 	outputDir  string
@@ -50,7 +50,7 @@ type Store struct {
 	onClear  func()
 }
 
-// New creates a store. onRecord may be nil.
+// New 创建存储。onRecord 可以为 nil。
 func New(outputDir string, maxRecords int, onRecord func(model.Record)) *Store {
 	if maxRecords <= 0 {
 		maxRecords = 2000
@@ -68,7 +68,7 @@ func New(outputDir string, maxRecords int, onRecord func(model.Record)) *Store {
 	}
 }
 
-// SetOutputDir changes where archives are written.
+// SetOutputDir 修改归档写入目录。
 func (s *Store) SetOutputDir(dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -79,11 +79,11 @@ func (s *Store) SetOutputDir(dir string) {
 	s.outputDir = dir
 }
 
-// OnClear registers a callback fired when the in-memory list is cleared.
+// OnClear 注册内存列表被清空时的回调。
 func (s *Store) OnClear(fn func()) { s.onClear = fn }
 
-// Add inserts or updates a record. Records with a UUID (WebSocket flows) are
-// upserted so the list shows the same connection growing.
+// Add 插入或更新记录。带 UUID 的记录（WebSocket 流程）
+// 会做 upsert，列表里就能看到同一条连接持续增长。
 func (s *Store) Add(rec model.Record) model.Record {
 	rec = rec.Clean()
 	s.mu.Lock()
@@ -155,7 +155,7 @@ func (s *Store) removeStats(r model.Record) {
 	}
 }
 
-// adjustStats replaces prev with next without rescanning the ring.
+// adjustStats 用 next 替换 prev，无需重扫环形缓冲区。
 func (s *Store) adjustStats(prev, next model.Record) {
 	s.totalBytes += next.RespSize - prev.RespSize
 	if prev.Host != next.Host {
@@ -172,12 +172,12 @@ func (s *Store) adjustStats(prev, next model.Record) {
 	}
 }
 
-// searchHay builds the lowercase haystack used by full-text list filtering.
+// searchHay 生成用于列表全文过滤的小写检索文本。
 func searchHay(r model.Record) string {
 	return strings.ToLower(r.URL + " " + r.Method + " " + r.Host)
 }
 
-// at returns the record at a logical position, if it is still resident.
+// at 返回逻辑位置上的记录（如果仍在内存中）。
 func (s *Store) at(pos int64) (model.Record, bool) {
 	if pos < 0 || pos >= s.seq || s.seq-pos > int64(s.count) {
 		return model.Record{}, false
@@ -253,9 +253,9 @@ func (s *Store) writeLocked(rec model.Record) {
 	s.fileSize += int64(len(data) + 1)
 }
 
-// openArchiveLocked opens the first archive for day with room left, appending
-// to an existing file, or creates ec-<day>.jsonl / ec-<day>-1.jsonl / ... when
-// the current one has reached maxArchiveBytes.
+// openArchiveLocked 打开当天第一个仍有空间的归档，
+// 向已有文件追加；当前文件达到 maxArchiveBytes 时，
+// 创建 ec-<day>.jsonl / ec-<day>-1.jsonl / …
 func (s *Store) openArchiveLocked(day string) {
 	s.closeLocked()
 	if err := os.MkdirAll(s.outputDir, 0o755); err != nil {
@@ -303,9 +303,9 @@ func (s *Store) closeLocked() {
 	s.fileSize = 0
 }
 
-// SeedMock fills the in-memory list with n synthetic records for list
-// performance testing. Nothing is written to disk and listeners are not
-// notified.
+// SeedMock 用 n 条合成记录填充内存列表，用于
+// 列表性能测试。不写入磁盘，也不通知
+// 监听者。
 func (s *Store) SeedMock(n int) {
 	if n <= 0 {
 		return
@@ -359,15 +359,15 @@ func (s *Store) SeedMock(n int) {
 	s.fileDate = ""
 }
 
-// Close flushes and closes the archive file.
+// Close 刷新并关闭归档文件。
 func (s *Store) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closeLocked()
 }
 
-// archiveFilesLocked lists the per-day JSONL archives. Export files are
-// excluded: they are user-initiated copies, not capture logs.
+// archiveFilesLocked 列出按天切分的 JSONL 归档。导出文件
+// 被排除：它们是用户主动导出的副本，不是抓包日志。
 func (s *Store) archiveFilesLocked() ([]string, int64, error) {
 	entries, err := os.ReadDir(s.outputDir)
 	if err != nil {
@@ -397,8 +397,8 @@ func (s *Store) archiveFilesLocked() ([]string, int64, error) {
 	return files, total, nil
 }
 
-// ArchiveStats reports how many log files are waiting to be reported and their
-// total size. It does not open or close the active file.
+// ArchiveStats 报告等待上报的日志文件数量及其
+// 总大小。它不会打开或关闭当前活动文件。
 func (s *Store) ArchiveStats() (int, int64) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -409,9 +409,9 @@ func (s *Store) ArchiveStats() (int, int64) {
 	return len(files), total
 }
 
-// SnapshotArchives flushes and closes the active archive, then returns every
-// log file. Closing is required so the file can be read in full and removed
-// afterwards; the next write transparently reopens it.
+// SnapshotArchives 刷新并关闭当前归档，然后返回所有
+// 日志文件。必须先关闭才能完整读取并随后删除；
+// 下一次写入会自动重新打开它。
 func (s *Store) SnapshotArchives() ([]string, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -419,7 +419,7 @@ func (s *Store) SnapshotArchives() ([]string, int64, error) {
 	return s.archiveFilesLocked()
 }
 
-// RemoveArchives deletes log files after a successful report.
+// RemoveArchives 在上报成功后删除日志文件。
 func (s *Store) RemoveArchives(paths []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -433,8 +433,8 @@ func (s *Store) RemoveArchives(paths []string) error {
 	return firstErr
 }
 
-// List returns filtered summaries. It keeps only the requested window in
-// memory, so a 100k-record store does not allocate 100k summaries per call.
+// List 返回过滤后的摘要。它只在内存中保留请求的窗口，
+// 因此 10 万条记录的存储每次调用不会分配 10 万个摘要。
 func (s *Store) List(q model.FlowQuery) model.ListResult {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -511,7 +511,7 @@ func statusMatch(filter string, r model.Record) bool {
 	return r.Status == n
 }
 
-// Get returns a full record by ID.
+// Get 按 ID 返回完整记录。
 func (s *Store) Get(id int64) *model.Record {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -522,8 +522,8 @@ func (s *Store) Get(id int64) *model.Record {
 	return &r
 }
 
-// Clear empties the in-memory list and restores the configured capacity, so a
-// mock-data run does not permanently raise the production memory limit.
+// Clear 清空内存列表并恢复配置的容量，
+// 避免一次模拟数据运行永久抬高生产内存上限。
 func (s *Store) Clear() {
 	s.mu.Lock()
 	s.maxRecords = s.baseMax
@@ -541,8 +541,8 @@ func (s *Store) Clear() {
 	}
 }
 
-// Stats returns totals and breakdowns from the incremental counters, so it
-// stays O(hosts+methods) regardless of how many records are resident.
+// Stats 从增量计数器返回总数和分类统计，
+// 无论驻留多少记录都是 O(hosts+methods)。
 func (s *Store) Stats() model.Stats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -562,7 +562,7 @@ func (s *Store) Stats() model.Stats {
 	}
 }
 
-// Records returns a copy of every in-memory record, oldest first.
+// Records 返回所有内存记录的副本，最旧的在前。
 func (s *Store) Records() []model.Record {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -576,7 +576,7 @@ func (s *Store) Records() []model.Record {
 	return out
 }
 
-// ExportJSONL writes every in-memory record to a new JSONL file.
+// ExportJSONL 把所有内存记录写入新的 JSONL 文件。
 func (s *Store) ExportJSONL(dest string) (string, error) {
 	records := s.Records()
 	if dest == "" {
@@ -602,7 +602,7 @@ func (s *Store) ExportJSONL(dest string) (string, error) {
 	return dest, w.Flush()
 }
 
-// ExportHAR writes the in-memory records as HAR 1.2.
+// ExportHAR 把内存记录写成 HAR 1.2。
 func (s *Store) ExportHAR(dest string) (string, error) {
 	records := s.Records()
 	if dest == "" {

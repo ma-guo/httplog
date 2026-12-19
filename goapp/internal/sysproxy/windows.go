@@ -109,7 +109,7 @@ func splitOverride(s string) []string {
 	return out
 }
 
-// notifyWinINet asks running WinINet applications to re-read the settings.
+// notifyWinINet 通知正在运行的 WinINet 应用重新读取设置。
 func notifyWinINet() {
 	dll := syscall.NewLazyDLL("wininet.dll")
 	if dll.Load() != nil {

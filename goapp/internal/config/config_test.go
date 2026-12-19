@@ -96,11 +96,11 @@ func TestMergePartialPatch(t *testing.T) {
 	if len(merged.Rules.Hosts) != 1 {
 		t.Errorf("hosts = %v", merged.Rules.Hosts)
 	}
-	// Unpatched nested fields keep their defaults.
+	// 未覆盖的嵌套字段保留默认值。
 	if merged.Rules.MaxBodyBytes != base.Rules.MaxBodyBytes {
 		t.Errorf("maxBodyBytes = %d", merged.Rules.MaxBodyBytes)
 	}
-	// Values below 1024 are clamped back to the default.
+	// 小于 1024 的值会回落到默认值。
 	clamped, _ := Merge(base, map[string]any{"port": 12})
 	if clamped.Port != 8899 {
 		t.Errorf("port clamp = %d", clamped.Port)

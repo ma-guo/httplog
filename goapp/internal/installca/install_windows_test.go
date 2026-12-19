@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TestCryptoAPIConstantsMatchHeader guards the values passed to crypt32. A
-// wrong CERT_FIND_* constant is invisible to the compiler and made the trust
-// check report a correctly installed CA as missing.
+// TestCryptoAPIConstantsMatchHeader 守护传给 crypt32 的常量值。
+// 错误的 CERT_FIND_* 常量编译器发现不了，曾让信任
+// 检查把正确安装的 CA 报告为缺失。
 func TestCryptoAPIConstantsMatchHeader(t *testing.T) {
 	cases := []struct {
 		name string

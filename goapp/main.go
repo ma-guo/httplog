@@ -30,12 +30,12 @@ var (
 	webhookEvent = mygo.NewEvent[model.WebhookStatus]("webhook:status")
 )
 
-// Recorder is the service the page calls as Recorder.<Method>.
+// Recorder 是页面以 Recorder.<Method> 形式调用的服务。
 type Recorder struct {
 	app *app.App
 }
 
-// ConfigResult is the config payload the UI reads at startup.
+// ConfigResult 是界面启动时读取的配置数据。
 type ConfigResult struct {
 	Config     config.Config `json:"config"`
 	ConfigPath string        `json:"configPath"`
@@ -46,7 +46,7 @@ func (r *Recorder) configResult(cfg config.Config) ConfigResult {
 	return ConfigResult{Config: cfg, ConfigPath: r.app.ConfigPath(), LogDir: config.LogDir()}
 }
 
-// SettingsResult is returned by the settings import and export actions.
+// SettingsResult 是设置导入、导出操作的返回值。
 type SettingsResult struct {
 	OK       bool          `json:"ok"`
 	Canceled bool          `json:"canceled,omitempty"`
@@ -55,18 +55,18 @@ type SettingsResult struct {
 	Config   *ConfigResult `json:"config,omitempty"`
 }
 
-// GetConfig returns the saved configuration.
+// GetConfig 返回已保存的配置。
 func (r *Recorder) GetConfig() ConfigResult {
 	return r.configResult(r.app.Config())
 }
 
-// SetConfig merges a patch into the configuration and applies it.
+// SetConfig 把补丁合并进配置并立即应用。
 func (r *Recorder) SetConfig(patch map[string]any) (ConfigResult, error) {
 	cfg, err := r.app.SetConfig(patch)
 	return r.configResult(cfg), err
 }
 
-// ExportSettings writes the whole configuration to a YAML file.
+// ExportSettings 把完整配置写入 YAML 文件。
 func (r *Recorder) ExportSettings() SettingsResult {
 	cfg := r.app.Config()
 	name := fmt.Sprintf("ec-recorder-settings-%s.yaml", time.Now().Format("2006-01-02"))
@@ -96,8 +96,8 @@ func (r *Recorder) ExportSettings() SettingsResult {
 	return SettingsResult{OK: true, Path: path}
 }
 
-// ImportSettings replaces the configuration with a YAML file's contents and
-// applies it immediately.
+// ImportSettings 用 YAML 文件内容替换配置并
+// 立即应用。
 func (r *Recorder) ImportSettings() SettingsResult {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title:   "导入设置",
@@ -118,7 +118,7 @@ func (r *Recorder) ImportSettings() SettingsResult {
 	if err != nil {
 		return SettingsResult{OK: false, Message: err.Error()}
 	}
-	// The CA directory is machine-specific and never imported.
+	// CA 目录与机器相关，永不导入。
 	cfg.SslCaDir = r.app.Config().SslCaDir
 	cfg, err = r.app.ReplaceConfig(cfg)
 	res := SettingsResult{OK: err == nil, Path: paths[0]}
@@ -131,8 +131,8 @@ func (r *Recorder) ImportSettings() SettingsResult {
 	return res
 }
 
-// ChooseCADir asks for a new CA directory, moves the existing certificate
-// there and restarts the proxy.
+// ChooseCADir 询问新的 CA 目录，把现有证书迁移过去，
+// 然后重启代理。
 func (r *Recorder) ChooseCADir() SettingsResult {
 	dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title:             "选择 CA 证书目录",
@@ -158,7 +158,7 @@ func (r *Recorder) ChooseCADir() SettingsResult {
 	return res
 }
 
-// StartProxy starts the recording proxy.
+// StartProxy 启动录制代理。
 func (r *Recorder) StartProxy() (model.Status, error) {
 	err := r.app.Start()
 	if err != nil {
@@ -170,7 +170,7 @@ func (r *Recorder) StartProxy() (model.Status, error) {
 	return r.app.Status(), err
 }
 
-// StopProxy stops the recording proxy and restores the system proxy.
+// StopProxy 停止录制代理并还原系统代理。
 func (r *Recorder) StopProxy() (model.Status, error) {
 	err := r.app.Stop()
 	if err != nil {
@@ -181,23 +181,23 @@ func (r *Recorder) StopProxy() (model.Status, error) {
 	return r.app.Status(), err
 }
 
-// ProxyStatus returns the current status.
+// ProxyStatus 返回当前状态。
 func (r *Recorder) ProxyStatus() model.Status {
 	return r.app.Status()
 }
 
-// SetSystemProxy turns the OS-wide proxy on or off.
+// SetSystemProxy 开启或关闭系统级代理。
 func (r *Recorder) SetSystemProxy(on bool) (model.Status, error) {
 	err := r.app.SetSystemProxy(on)
 	return r.app.Status(), err
 }
 
-// InstallCA trusts the generated CA certificate.
+// InstallCA 信任生成的 CA 证书。
 func (r *Recorder) InstallCA() model.InstallResult {
 	return r.app.InstallCA()
 }
 
-// RevealCA shows the CA directory in the file manager.
+// RevealCA 在文件管理器中打开 CA 目录。
 func (r *Recorder) RevealCA() model.ExportResult {
 	dir := r.app.Config().SslCaDir
 	if _, err := os.Stat(dir); err != nil {
@@ -209,8 +209,8 @@ func (r *Recorder) RevealCA() model.ExportResult {
 	return model.ExportResult{OK: true, Path: dir}
 }
 
-// OpenLogs shows the runtime log directory in the file manager, creating it
-// on first use so the button always works.
+// OpenLogs 在文件管理器中打开运行日志目录，
+// 首次使用时自动创建，确保按钮始终可用。
 func (r *Recorder) OpenLogs() model.ExportResult {
 	dir := config.LogDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -222,8 +222,8 @@ func (r *Recorder) OpenLogs() model.ExportResult {
 	return model.ExportResult{OK: true, Path: dir}
 }
 
-// SeedMockFlows fills the in-memory list with n synthetic records for
-// worst-case list testing. Nothing is written to disk.
+// SeedMockFlows 用 n 条合成记录填充内存列表，用于
+// 列表最坏情况测试。不写入磁盘。
 func (r *Recorder) SeedMockFlows(n int) model.Stats {
 	if n <= 0 {
 		n = 100000
@@ -232,28 +232,28 @@ func (r *Recorder) SeedMockFlows(n int) model.Stats {
 	return r.app.Store().Stats()
 }
 
-// ListFlows returns filtered summaries.
+// ListFlows 返回过滤后的摘要。
 func (r *Recorder) ListFlows(q model.FlowQuery) model.ListResult {
 	return r.app.Store().List(q)
 }
 
-// GetFlow returns a full record.
+// GetFlow 返回完整记录。
 func (r *Recorder) GetFlow(id int64) *model.Record {
 	return r.app.Store().Get(id)
 }
 
-// Stats returns totals for the list footer.
+// Stats 返回列表底部的统计信息。
 func (r *Recorder) Stats() model.Stats {
 	return r.app.Store().Stats()
 }
 
-// ClearFlows empties the in-memory list.
+// ClearFlows 清空内存列表。
 func (r *Recorder) ClearFlows() model.ExportResult {
 	r.app.Store().Clear()
 	return model.ExportResult{OK: true}
 }
 
-// ExportFlows writes the capture as JSONL or HAR.
+// ExportFlows 把抓包结果导出为 JSONL 或 HAR。
 func (r *Recorder) ExportFlows(format string) model.ExportResult {
 	path, err := r.app.Export(format)
 	if err != nil {
@@ -262,7 +262,7 @@ func (r *Recorder) ExportFlows(format string) model.ExportResult {
 	return model.ExportResult{OK: true, Path: path}
 }
 
-// OpenPath opens a file or directory with the system's default application.
+// OpenPath 用系统默认程序打开文件或目录。
 func (r *Recorder) OpenPath(path string) model.ExportResult {
 	if path == "" {
 		return model.ExportResult{OK: false, Message: "路径为空"}
@@ -273,7 +273,7 @@ func (r *Recorder) OpenPath(path string) model.ExportResult {
 	return model.ExportResult{OK: true, Path: path}
 }
 
-// OpenExternal opens a URL in the default browser.
+// OpenExternal 用默认浏览器打开 URL。
 func (r *Recorder) OpenExternal(url string) model.ExportResult {
 	if url == "" {
 		return model.ExportResult{OK: false, Message: "URL 为空"}
@@ -284,27 +284,27 @@ func (r *Recorder) OpenExternal(url string) model.ExportResult {
 	return model.ExportResult{OK: true, Path: url}
 }
 
-// NetworkInfo describes how phones and other computers can join.
+// NetworkInfo 描述手机和其他电脑如何接入。
 func (r *Recorder) NetworkInfo() model.NetworkInfo {
 	return r.app.NetworkInfo()
 }
 
-// UploadStatus returns the log reporting state.
+// UploadStatus 返回日志上报状态。
 func (r *Recorder) UploadStatus() model.UploadStatus {
 	return r.app.UploadStatus()
 }
 
-// UploadNow reports the local logs immediately.
+// UploadNow 立即上报本地日志。
 func (r *Recorder) UploadNow() model.UploadResult {
 	return r.app.UploadNow()
 }
 
-// WebhookStatus returns the webhook push counters.
+// WebhookStatus 返回 Webhook 推送计数器。
 func (r *Recorder) WebhookStatus() model.WebhookStatus {
 	return r.app.WebhookStatus()
 }
 
-// RestoreSystemProxy recovers from a crash that left the system proxy set.
+// RestoreSystemProxy 从残留系统代理的崩溃中恢复。
 func (r *Recorder) RestoreSystemProxy() (model.Status, error) {
 	err := r.app.RestoreSystemProxyIfNeeded()
 	return r.app.Status(), err
@@ -321,9 +321,9 @@ type session struct {
 	tray      *mygo.Tray
 }
 
-// shutdown restores the system proxy and stops everything. A failed restore
-// leaves the proxy running so the machine keeps its network; the caller may
-// retry.
+// shutdown 还原系统代理并停止所有服务。还原失败时
+// 会让代理继续运行，以免机器断网；调用方可以
+// 重试。
 func (s *session) shutdown() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -345,8 +345,8 @@ func main() {
 	mygo.App.SetName("Httplog")
 	mygo.SetFrontend(sub)
 
-	// A second launch hands its command line to the running instance, so two
-	// copies never fight over the proxy port or show different settings.
+	// 第二次启动会把命令行交给已运行的实例，
+	// 避免两个实例争抢代理端口或显示不同设置。
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -376,9 +376,9 @@ func main() {
 		{Role: mygo.RoleWindowMenu},
 	}))
 
-	// Only the window's close button hides to the tray (when the setting asks
-	// for it). An explicit quit — Cmd+Q, the Dock menu or the tray's own
-	// "退出程序" — always exits, so the Dock icon cannot stay behind.
+	// 只有窗口关闭按钮会隐藏到托盘（需要设置开启）；
+	// 明确退出（Cmd+Q、Dock 菜单或托盘里的
+	// “退出程序”）总会结束进程，避免 Dock 图标残留。
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if e.SessionEnding {
 			_ = s.shutdown()
@@ -402,7 +402,7 @@ func main() {
 		}()
 	})
 
-	// A closed window must not end the process: the tray stays available.
+	// 关闭窗口不能结束进程：托盘需要继续可用。
 	mygo.App.OnWindowAllClosed(func() {
 		if a.Config().QuitKeepsRunning && !s.forceQuit.Load() {
 			s.enterBackground()

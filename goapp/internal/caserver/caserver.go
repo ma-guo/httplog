@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Server serves the CA certificate, a PAC file and a small install page so
-// phones and other computers can join.
+// Server 提供 CA 证书、PAC 文件和一个简易安装页，
+// 让手机和其他电脑可以接入。
 type Server struct {
 	port       int
 	listenHost string
@@ -21,12 +21,12 @@ type Server struct {
 	url        string
 }
 
-// New creates the server. proxyPort is the HTTP proxy that phones should use.
+// New 创建服务。proxyPort 是手机应使用的 HTTP 代理端口。
 func New(listenHost string, port, proxyPort int, caPath func() string) *Server {
 	return &Server{listenHost: listenHost, port: port, proxyPort: proxyPort, caPath: caPath}
 }
 
-// Start begins serving and returns the URL reachable from this machine.
+// Start 开始提供服务，并返回本机可访问的 URL。
 func (s *Server) Start() error {
 	host := "127.0.0.1"
 	if s.listenHost == "0.0.0.0" || s.listenHost == "::" {
@@ -56,10 +56,10 @@ func hostForURL(h string) string {
 	return h
 }
 
-// URL returns the local install page URL.
+// URL 返回本地安装页地址。
 func (s *Server) URL() string { return s.url }
 
-// Stop shuts the server down.
+// Stop 关闭服务。
 func (s *Server) Stop() {
 	if s.srv != nil {
 		_ = s.srv.Close()
@@ -152,7 +152,7 @@ ol{padding-left:22px}li{margin:6px 0}.muted{color:#6b7280}
 <p class="muted">Httplog · 本机 MITM 抓包</p>
 </body></html>`))
 
-// ParseHostPort is a small helper for callers that only have a listen host.
+// ParseHostPort 是给只拿到监听主机的调用方用的小工具。
 func ParseHostPort(hostport string) (string, string) {
 	h, p, err := net.SplitHostPort(hostport)
 	if err != nil {

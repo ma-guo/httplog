@@ -14,25 +14,25 @@ import (
 
 const defaultPort = 9000
 
-// defaultTrustedProxies trusts a reverse proxy on the same machine, which is
-// where nginx and Caddy usually sit. Only requests from these addresses may
-// supply X-Forwarded-For / X-Real-IP.
+// defaultTrustedProxies 信任同一台机器上的反向代理，
+// nginx 和 Caddy 通常就在本机。只有来自这些地址的请求才可
+// 提供 X-Forwarded-For / X-Real-IP。
 var defaultTrustedProxies = []string{"127.0.0.1/32", "::1/128"}
 
-// config is the YAML configuration of the upload receiver.
+// config 是日志接收服务的 YAML 配置。
 type config struct {
 	Port           int      `yaml:"port"`
 	BearerToken    string   `yaml:"bearerToken"`
 	SaveDir        string   `yaml:"saveDir"`
 	TrustedProxies []string `yaml:"trustedProxies"`
 
-	// trustedNets is the parsed form of TrustedProxies, built by loadConfig.
+	// trustedNets 是 TrustedProxies 解析后的形式，由 loadConfig 构建。
 	trustedNets []*net.IPNet
 }
 
-// loadConfig reads and validates the YAML config. A relative saveDir is
-// resolved against the config file's directory, so the server behaves the same
-// no matter which directory it is started from.
+// loadConfig 读取并校验 YAML 配置。相对的 saveDir
+// 按配置文件所在目录解析，这样无论从哪个目录启动，
+// 服务行为都一致。
 func loadConfig(path string) (config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -91,8 +91,8 @@ func loadConfig(path string) (config, error) {
 	return cfg, nil
 }
 
-// parseTrustedProxies accepts CIDRs and bare IP addresses. A bare address is
-// treated as a single-host network.
+// parseTrustedProxies 接受 CIDR 和单个 IP 地址。单个地址
+// 按单主机网段处理。
 func parseTrustedProxies(values []string) ([]*net.IPNet, error) {
 	nets := make([]*net.IPNet, 0, len(values))
 	for _, raw := range values {

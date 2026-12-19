@@ -63,7 +63,7 @@ func TestEnableSnapshotsAndDisableRestores(t *testing.T) {
 		t.Errorf("apply calls = %v", fp.applied)
 	}
 
-	// Enabling again with the same target does not prompt again.
+	// 用相同目标再次启用不会再次弹窗。
 	if err := m.Enable("127.0.0.1", 8899); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestCrashRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate a new process after a crash: the marker is on disk.
+	// 模拟崩溃后的新进程：标记已经在磁盘上。
 	m2 := New(m.path)
 	m2.plat = fp
 	if !m2.Enabled() {
@@ -101,7 +101,7 @@ func TestCrashRecovery(t *testing.T) {
 		t.Fatal("restore should clear the marker")
 	}
 
-	// A second restore is a no-op.
+	// 第二次还原是空操作。
 	if err := m2.RestoreIfNeeded(); err != nil {
 		t.Fatal(err)
 	}

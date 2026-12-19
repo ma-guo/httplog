@@ -10,8 +10,8 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/config"
 )
 
-// caFiles are the files go-mitmproxy and this app write into the CA directory.
-// They are copied when the directory changes so the trusted root survives.
+// caFiles 是 go-mitmproxy 与本应用写入 CA 目录的文件。
+// 目录变更时会复制它们，让已受信任的根证书继续有效。
 var caFiles = []string{
 	"mitmproxy-ca.pem",
 	"mitmproxy-ca-cert.pem",
@@ -24,9 +24,9 @@ var caFiles = []string{
 	filepath.Join("certs", "ca.cer"),
 }
 
-// SetCADir switches the CA directory. Existing CA files are copied to the new
-// directory first, so the certificate already trusted by clients stays valid;
-// the running proxy is restarted to pick up the new location.
+// SetCADir 切换 CA 目录。现有 CA 文件会先复制到新目录，
+// 让客户端已信任的证书继续有效；
+// 随后重启运行中的代理以使用新位置。
 func (a *App) SetCADir(dir string) (config.Config, error) {
 	cfg := a.Config()
 	dir = strings.TrimSpace(dir)
@@ -67,7 +67,7 @@ func copyFileIfMissing(src, dst string) error {
 		return err
 	}
 	if _, err := os.Stat(dst); err == nil {
-		return nil // keep whatever the target directory already has
+		return nil // 保留目标目录中已有的内容
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

@@ -1,6 +1,6 @@
-// Package webhook pushes every recorded flow to an external endpoint as
-// {"curl","data","header"}, where curl is the replayable request, data is the
-// response body and header is the response headers.
+// webhook 包把每条流量记录推送到外部端点，格式为
+// {"curl","data","header"}：curl 是可重放的请求，data 是
+// 响应体，header 是响应头。
 package webhook
 
 import (
@@ -26,17 +26,17 @@ const (
 	userAgent      = "httplog/0.1.4"
 )
 
-// Options wires the sender to the application configuration.
+// Options 把发送器接到应用配置。
 type Options struct {
-	// Config returns the live configuration so changes apply immediately.
+	// Config 返回实时配置，变更立即生效。
 	Config func() config.Config
-	// OnStatus is called after every push attempt.
+	// 每次推送尝试后调用 OnStatus。
 	OnStatus func(model.WebhookStatus)
 }
 
-// Sender posts recorded flows on a background worker. Requests are fired and
-// forgotten: the hook response is never awaited, so a slow or broken endpoint
-// cannot hold up capture.
+// Sender 在后台工作协程中推送流量记录。请求发后即忘：
+// 从不等待钩子响应，因此缓慢或故障的端点
+// 不会拖住抓包。
 type Sender struct {
 	opts     Options
 	client   *http.Client
@@ -55,7 +55,7 @@ type Sender struct {
 	wg sync.WaitGroup
 }
 
-// New creates a sender. Call Start to begin delivering.
+// New 创建发送器。调用 Start 开始投递。
 func New(opts Options) *Sender {
 	return &Sender{
 		opts:     opts,
@@ -66,7 +66,7 @@ func New(opts Options) *Sender {
 	}
 }
 
-// Start begins the delivery worker.
+// Start 启动投递工作协程。
 func (s *Sender) Start() {
 	s.mu.Lock()
 	if s.started {
@@ -90,8 +90,8 @@ func (s *Sender) Start() {
 	}()
 }
 
-// Stop waits for the worker to exit. Queued flows that were not sent yet are
-// dropped.
+// Stop 等待工作协程退出。尚未发出的排队记录
+// 会被丢弃。
 func (s *Sender) Stop() {
 	s.mu.Lock()
 	if !s.started {
@@ -104,8 +104,8 @@ func (s *Sender) Stop() {
 	s.wg.Wait()
 }
 
-// Send enqueues a flow. Live WebSocket updates and disabled configurations are
-// skipped, and a full queue drops the flow instead of blocking the proxy.
+// Send 把记录加入队列。实时 WebSocket 更新和已禁用的配置
+// 会被跳过；队列满时丢弃记录，而不是阻塞代理。
 func (s *Sender) Send(rec model.Record) {
 	if rec.Partial {
 		return
@@ -138,8 +138,8 @@ func (s *Sender) deliver(rec model.Record) {
 		return
 	}
 
-	// Fire and forget. The response is drained only to reuse the connection;
-	// its status and body never affect capture or the counters.
+	// 发后即忘。读取并丢弃响应只是为了复用连接；
+	// 响应状态和响应体不会影响抓包或计数。
 	s.record(true, "")
 	go func() {
 		defer func() { <-s.inflight }()
@@ -197,7 +197,7 @@ func (s *Sender) record(ok bool, message string) {
 	}
 }
 
-// Status returns the current push counters.
+// Status 返回当前推送计数。
 func (s *Sender) Status() model.WebhookStatus {
 	cfg := s.opts.Config().Webhook
 	s.mu.Lock()
@@ -211,8 +211,8 @@ func (s *Sender) Status() model.WebhookStatus {
 	return st
 }
 
-// Curl renders the request as a replayable curl command, mirroring the
-// "复制 cURL" action of the detail pane.
+// Curl 把请求渲染成可重放的 curl 命令，对应详情页的
+// “复制 cURL”操作。
 func Curl(rec model.Record) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "curl -X %s '%s'", rec.Method, rec.URL)

@@ -44,7 +44,7 @@ func TestYAMLExcludesCADir(t *testing.T) {
 		t.Fatalf("导出不应包含 CA 目录:\n%s", data)
 	}
 
-	// An old file that still has the field must not move the CA directory.
+	// 仍带有该字段的旧文件不能改变 CA 目录。
 	got, err := ParseYAML([]byte("port: 8899\nsslCaDir: /someone/elses/ca\n"))
 	if err != nil {
 		t.Fatalf("ParseYAML: %v", err)

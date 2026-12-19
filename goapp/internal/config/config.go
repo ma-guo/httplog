@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Rules decides which flows are recorded. It never blocks traffic.
+// Rules 决定哪些流量会被记录，从不拦截流量。
 type Rules struct {
 	Enabled      bool     `json:"enabled"`
 	URLInclude   []string `json:"urlInclude"`
@@ -23,30 +23,30 @@ type Rules struct {
 	Redact       bool     `json:"redact"`
 }
 
-// Upload reports archived logs to a remote collector. The token is sent as
-// "Authorization: Bearer <token>" so the endpoint can authenticate the agent.
+// Upload 把归档日志上报到远程收集端。token 以
+// "Authorization: Bearer <token>" 发送，便于收集端认证代理。
 type Upload struct {
 	Enabled         bool   `json:"enabled"`
 	URL             string `json:"url"`
 	Token           string `json:"token"`
 	IntervalMinutes int    `json:"intervalMinutes"`
 	SizeMB          int    `json:"sizeMB"`
-	// TimeoutSeconds bounds one report round trip, including the body upload
-	// and the wait for the collector's response. Zero means the default.
+	// TimeoutSeconds 限制单次上报往返的总时长，包括上传
+	// 响应体和等待收集端响应。0 表示使用默认值。
 	TimeoutSeconds int `json:"timeoutSeconds"`
 }
 
-// Webhook pushes every recorded flow to a fixed endpoint as
-// {"curl","data","header"}.
+// Webhook 把每条记录以
+// {"curl","data","header"} 推送到固定端点。
 type Webhook struct {
 	Enabled bool   `json:"enabled"`
 	URL     string `json:"url"`
 	Token   string `json:"token"`
 }
 
-// Config is the persisted application configuration. It intentionally keeps
-// the field names of the previous Electron build so existing config.json files
-// keep working.
+// Config 是持久化的应用配置。它有意保留
+// 上一版 Electron 构建的字段名，让已有的 config.json
+// 继续可用。
 type Config struct {
 	Port               int      `json:"port"`
 	ListenHost         string   `json:"listenHost"`
@@ -57,41 +57,49 @@ type Config struct {
 	RedactKeys         []string `json:"redactKeys"`
 	MaxRecordsInMemory int      `json:"maxRecordsInMemory"`
 
-	// Upload reports the JSONL archives and deletes them after success.
+	// Upload 上报 JSONL 归档，成功后再删除。
 	Upload Upload `json:"upload"`
-	// Webhook pushes each captured flow to an external endpoint.
+	// Webhook 把每条捕获的流量推送到外部端点。
 	Webhook Webhook `json:"webhook"`
 
-	// Global proxy (P2).
+	// 全局代理（P2）。
 	SystemProxyOnStart bool `json:"systemProxyOnStart"`
-	// VerifyUpstream checks origin TLS certificates. Off by default so hosts
-	// with self-signed certificates are still recorded and forwarded.
+	// VerifyUpstream 校验源站 TLS 证书。默认关闭，
+	// 自签名证书的主机仍会被记录并转发。
 	VerifyUpstream bool `json:"verifyUpstream"`
 
-	// MitmPorts lists the CONNECT ports whose TLS is decrypted and recorded.
-	// CONNECT to any other port is tunnelled as raw TCP and only written to the
-	// runtime log, because those ports usually carry private protocols (IM,
-	// database, file transfer) that cannot be parsed as HTTP; intercepting them
-	// breaks the connection. Empty means "decrypt every port".
+	// MitmPorts 列出需要解密并记录的 CONNECT 端口。
+	// CONNECT 到其他端口时按原始 TCP 直通，只在
+	// 运行日志里留痕，因为这些端口通常承载私有协议（IM、
+	// 数据库、文件传输），无法按 HTTP 解析；拦截它们
+	// 会破坏连接。留空表示“解密所有端口”。
 	MitmPorts []int `json:"mitmPorts"`
 
-	// CA download page (P3).
+	// MitmBypassHosts 列出始终按原始 TCP 直通的主机，即使
+	// 端口在 MitmPorts 内或 MitmPorts 为空也一样。它们的 TLS 永远
+	// 不解密，这样使用自带根证书库校验的客户端
+	// （EC 的 IM 通道 im1.ecqun.com）才能正常工作；代价是
+	// 这些主机不会出现在记录列表里。支持精确主机名和
+	// "*.ecqun.com" 这类通配符。
+	MitmBypassHosts []string `json:"mitmBypassHosts"`
+
+	// CA 下载页（P3）。
 	CaServerEnabled bool `json:"caServerEnabled"`
 	CaServerPort    int  `json:"caServerPort"`
 
-	// SOCKS5 inbound (P4). It forwards HTTPS through the local HTTP proxy,
-	// so CONNECT traffic is still decrypted and recorded.
+	// SOCKS5 入口（P4）。HTTPS 经本地 HTTP 代理转发，
+	// 因此 CONNECT 流量仍会解密并记录。
 	SocksEnabled bool `json:"socksEnabled"`
 	SocksPort    int  `json:"socksPort"`
 
-	// Transparent mode is reserved: it needs a privileged helper and is not
-	// started by this build.
+	// 透明代理模式为预留项：需要特权辅助进程，
+	// 当前构建不会启动。
 	TransparentEnabled bool `json:"transparentEnabled"`
 	TransparentPort    int  `json:"transparentPort"`
 
-	// QuitKeepsRunning keeps the process and proxy alive when the window is
-	// closed or the app menu asks to quit. The tray menu's "退出程序" still
-	// terminates the app.
+	// QuitKeepsRunning 在窗口关闭或应用菜单请求退出时
+	// 保持进程和代理存活。托盘菜单的“退出程序”仍会
+	// 终止应用。
 	QuitKeepsRunning bool `json:"quitKeepsRunning"`
 }
 
@@ -102,14 +110,14 @@ var defaultRedactKeys = []string{
 	"idno", "bankcard", "mobile", "phone", "mobilephone", "tel",
 }
 
-// appDirName is the per-user directory that holds the config, CA and logs.
+// appDirName 是每个用户存放配置、CA 和日志的目录名。
 const appDirName = "httplog"
 
-// legacyAppDirName was used by older builds; MigrateLegacyDir moves it once.
+// legacyAppDirName 是旧版本使用的目录名；MigrateLegacyDir 会迁移一次。
 const legacyAppDirName = "ec-recorder"
 
-// DefaultCADir returns the initial CA directory for this platform, kept beside
-// the configuration file:
+// DefaultCADir 返回当前平台初始的 CA 目录，放在
+// 配置文件旁边：
 //
 //	macOS   ~/Library/Application Support/httplog/ca
 //	Windows %AppData%\httplog\ca
@@ -122,9 +130,9 @@ func DefaultCADir() string {
 	return filepath.Join(home, "."+appDirName, "ca")
 }
 
-// MigrateLegacyDir renames the old "ec-recorder" user directory to "httplog"
-// on first start after the rename, so existing settings keep working. It does
-// nothing when the new directory already exists.
+// MigrateLegacyDir 首次启动时把旧的 "ec-recorder" 用户目录
+// 重命名为 "httplog"，让已有设置继续生效。
+// 新目录已存在时不做任何事。
 func MigrateLegacyDir() error {
 	dir, err := os.UserConfigDir()
 	if err != nil || dir == "" {
@@ -139,8 +147,8 @@ func MigrateLegacyDir() error {
 		return nil
 	}
 	if err := os.Rename(legacy, current); err != nil {
-		// Windows keeps handles open for files of a running instance, which
-		// makes the rename fail. Copy instead so settings are not lost.
+		// Windows 会占用正在运行的实例的文件句柄，
+		// 导致重命名失败。改为复制，避免设置丢失。
 		if copyErr := copyDir(legacy, current); copyErr != nil {
 			return fmt.Errorf("迁移旧配置目录 %s 失败: %w", legacy, copyErr)
 		}
@@ -148,8 +156,8 @@ func MigrateLegacyDir() error {
 	return nil
 }
 
-// copyDir copies src into dst, skipping files that already exist. Directories
-// and regular files are enough; the config directory holds no links.
+// copyDir 把 src 复制到 dst，跳过已存在的文件。
+// 目录和普通文件就足够；配置目录里没有链接。
 func copyDir(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -182,8 +190,8 @@ func copyDir(src, dst string) error {
 	})
 }
 
-// migrateLegacyCADir rewrites a CA path that still points into the old user
-// directory after MigrateLegacyDir.
+// migrateLegacyCADir 改写仍指向旧用户目录的
+// CA 路径（在 MigrateLegacyDir 之后）。
 func migrateLegacyCADir(p string) string {
 	dir, err := os.UserConfigDir()
 	if err != nil || dir == "" || p == "" {
@@ -201,7 +209,7 @@ func migrateLegacyCADir(p string) string {
 	return current
 }
 
-// Default returns the default configuration for the current user.
+// Default 返回当前用户的默认配置。
 func Default() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
@@ -213,6 +221,7 @@ func Default() Config {
 		MaxRecordsInMemory: 2000,
 		SystemProxyOnStart: false,
 		MitmPorts:          []int{443, 8443},
+		MitmBypassHosts:    []string{"im1.ecqun.com", "*.ecqun.com"},
 		CaServerEnabled:    true,
 		CaServerPort:       8898,
 		SocksEnabled:       false,
@@ -239,9 +248,9 @@ func Default() Config {
 	}
 }
 
-// DefaultPath returns the per-user config path, beside the CA directory. When
-// a legacy directory still holds the settings (an interrupted migration), it
-// keeps using it instead of starting from defaults.
+// DefaultPath 返回每个用户的配置路径，位于 CA 目录旁边。
+// 如果旧目录里仍有设置（迁移未完成），
+// 会继续使用它而不是从默认值开始。
 func DefaultPath() string {
 	dir, err := os.UserConfigDir()
 	if err != nil || dir == "" {
@@ -258,13 +267,13 @@ func DefaultPath() string {
 	return current
 }
 
-// LogDir returns the directory for runtime logs, beside the config file so
-// users can find both in one place.
+// LogDir 返回运行日志目录，放在配置文件旁边，
+// 方便用户在一个地方找到两者。
 func LogDir() string {
 	return filepath.Join(filepath.Dir(DefaultPath()), "logs")
 }
 
-// Load reads path, merging it over Default so missing fields keep defaults.
+// Load 读取 path 并合并到 Default 上，缺失字段保留默认值。
 func Load(path string) (Config, error) {
 	cfg := Default()
 	data, err := os.ReadFile(path)
@@ -282,7 +291,7 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// Save writes cfg atomically.
+// Save 原子地写入 cfg。
 func Save(path string, cfg Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -298,7 +307,7 @@ func Save(path string, cfg Config) error {
 	return os.Rename(tmp, path)
 }
 
-// Merge applies a JSON object patch to base and returns the merged config.
+// Merge 把 JSON 对象补丁应用到 base 并返回合并后的配置。
 func Merge(base Config, patch map[string]any) (Config, error) {
 	if patch == nil {
 		return base, nil
@@ -354,7 +363,7 @@ func normalize(c *Config) {
 	case "0.0.0.0", "::", "any":
 		c.ListenHost = "0.0.0.0"
 	default:
-		// Keep an explicit interface address as given.
+		// 保留显式指定的网卡地址。
 	}
 	if c.CaServerPort <= 0 || c.CaServerPort > 65535 {
 		c.CaServerPort = 8898
@@ -368,7 +377,7 @@ func normalize(c *Config) {
 	if c.MaxRecordsInMemory <= 0 {
 		c.MaxRecordsInMemory = 2000
 	}
-	// Keep only valid ports; a nil list keeps its "decrypt everything" meaning.
+	// 只保留有效端口；nil 列表保持“解密所有端口”的含义。
 	if c.MitmPorts != nil {
 		ports := c.MitmPorts[:0]
 		for _, p := range c.MitmPorts {
@@ -377,6 +386,21 @@ func normalize(c *Config) {
 			}
 		}
 		c.MitmPorts = ports
+	}
+	if c.MitmBypassHosts == nil {
+		c.MitmBypassHosts = []string{"im1.ecqun.com", "*.ecqun.com"}
+	} else {
+		hosts := make([]string, 0, len(c.MitmBypassHosts))
+		seen := make(map[string]bool, len(c.MitmBypassHosts))
+		for _, h := range c.MitmBypassHosts {
+			h = strings.ToLower(strings.TrimSpace(h))
+			if h == "" || seen[h] {
+				continue
+			}
+			seen[h] = true
+			hosts = append(hosts, h)
+		}
+		c.MitmBypassHosts = hosts
 	}
 	if c.Rules.MaxBodyBytes <= 0 {
 		c.Rules.MaxBodyBytes = 262144
@@ -409,13 +433,13 @@ func normalize(c *Config) {
 	c.Webhook.Token = strings.TrimSpace(c.Webhook.Token)
 }
 
-// IsLoopback reports whether the proxy is bound to this machine only.
+// IsLoopback 报告代理是否只绑定在本机。
 func (c Config) IsLoopback() bool {
 	h := strings.TrimSpace(c.ListenHost)
 	return h == "" || h == "127.0.0.1" || h == "localhost" || h == "::1"
 }
 
-// PlatformName is used in messages.
+// PlatformName 用于提示信息。
 func PlatformName() string {
 	switch runtime.GOOS {
 	case "darwin":

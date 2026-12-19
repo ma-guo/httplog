@@ -14,10 +14,10 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/model"
 )
 
-// TestCapturesHTTP2 guards the HTTP/2 MITM path. EC's embedded browser is
-// Chromium/CEF, so most of its page traffic is h2. If the proxy silently
-// downgrades or breaks h2, the browser closes the connection and the page
-// fails with "use of closed network connection".
+// TestCapturesHTTP2 守护 HTTP/2 MITM 路径。EC 的内嵌浏览器是
+// Chromium/CEF，因此大部分页面流量都是 h2。如果代理静默
+// 降级或破坏 h2，浏览器会关闭连接，页面随即
+// 报 "use of closed network connection"。
 func TestCapturesHTTP2(t *testing.T) {
 	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

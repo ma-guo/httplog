@@ -39,7 +39,7 @@ func TestAddListGetStats(t *testing.T) {
 	if res.Total != 2 || len(res.Items) != 2 {
 		t.Fatalf("list = %d/%d", res.Total, len(res.Items))
 	}
-	// Newest first.
+	// 最新的在前。
 	if res.Items[0].Method != "POST" {
 		t.Errorf("expected newest first, got %s", res.Items[0].Method)
 	}
@@ -133,7 +133,7 @@ func TestWebSocketUpsert(t *testing.T) {
 	for sc.Scan() {
 		lines++
 	}
-	// Only the final update is archived; live partials are not.
+	// 只有最终更新会写入归档；过程中的片段不会。
 	if lines != 1 {
 		t.Errorf("archived lines = %d, want 1", lines)
 	}
@@ -243,7 +243,7 @@ func TestSeedMockLargeList(t *testing.T) {
 		t.Errorf("search = %d", got.Total)
 	}
 
-	// Appending past the cap must overwrite the oldest slot, not grow.
+	// 超过上限的追加必须覆盖最旧槽位，而不是扩容。
 	wrapped := s.Add(sample(0, "", "GET", "https://api.example.com/new", 200))
 	if wrapped.ID != 100001 {
 		t.Errorf("wrapped id = %d, want 100001", wrapped.ID)
@@ -268,7 +268,7 @@ func TestUUIDEvictedThenReadded(t *testing.T) {
 	c := model.Record{UUID: "c", Kind: "ws"}
 	s.Add(a)
 	s.Add(b)
-	s.Add(c) // evicts a
+	s.Add(c) // 淘汰 a
 	re := s.Add(model.Record{UUID: "a", Kind: "ws", RespSize: 5})
 	if re.ID == c.ID {
 		t.Fatalf("re-added uuid reused an evicted position: %d", re.ID)
@@ -346,7 +346,7 @@ func TestArchiveFilesExcludeExportsAndEmpty(t *testing.T) {
 	if n, _ := st.ArchiveStats(); n != 0 {
 		t.Fatalf("删除后应没有日志，实际 %d", n)
 	}
-	// Export files are user copies and must survive.
+	// 导出文件是用户副本，必须保留。
 	if _, err := os.Stat(filepath.Join(dir, "ec-export-1.jsonl")); err != nil {
 		t.Fatalf("导出文件不应被删除: %v", err)
 	}
@@ -356,9 +356,9 @@ func TestArchiveFilesExcludeExportsAndEmpty(t *testing.T) {
 	}
 }
 
-// The IPC layer uses encoding/json/v2, which rejects invalid UTF-8 outright.
-// A binary response body used to make GetFlow fail, so the detail panel never
-// updated. The store must hand out records that always encode.
+// IPC 层使用 encoding/json/v2，它会直接拒绝非法 UTF-8。
+// 二进制响应体曾导致 GetFlow 失败，详情面板因此一直
+// 不更新。存储必须返回始终可编码的记录。
 func TestAddSanitizesInvalidUTF8ForIPC(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, 10, nil)

@@ -69,8 +69,8 @@ func proxyClient(addr string) *http.Client {
 func baseConfig(t *testing.T) config.Config {
 	cfg := config.Default()
 	cfg.SslCaDir = filepath.Join(t.TempDir(), "ca")
-	// Test backends listen on random ports, so decrypt every CONNECT instead of
-	// only the production 443/8443 list.
+	// 测试后端监听随机端口，因此解密每个 CONNECT，而不是
+	// 只用生产环境的 443/8443 列表。
 	cfg.MitmPorts = nil
 	cfg.Rules = config.Rules{
 		Enabled:      true,
@@ -239,8 +239,8 @@ func TestLogsResponseDeliveryWithoutSecret(t *testing.T) {
 	if !strings.Contains(out, "24 B") {
 		t.Errorf("delivery log lacks body size:\n%s", out)
 	}
-	// The runtime log must never carry query secrets, even before the record
-	// goes through finalizeRecord's redaction.
+	// 运行日志绝不能包含查询参数中的敏感信息，即使记录
+	// 还没经过 finalizeRecord 的脱敏。
 	if strings.Contains(out, "supersecretvalue") {
 		t.Fatalf("query secret leaked into the log:\n%s", out)
 	}
@@ -273,7 +273,7 @@ func TestBodyForViewKeepsJSONEncodable(t *testing.T) {
 	if !strings.Contains(bin, "二进制") {
 		t.Fatalf("binary body not labelled: %q", bin)
 	}
-	// "中文" in GBK; a Chinese service can return GBK for a text type.
+	// GBK 编码的“中文”；中文服务可能在文本类型下返回 GBK。
 	gbk := bodyForView("\xd6\xd0\xce\xc4", "text/plain; charset=gbk", nil)
 	if gbk != "中文" {
 		t.Fatalf("gbk body not decoded: %q", gbk)

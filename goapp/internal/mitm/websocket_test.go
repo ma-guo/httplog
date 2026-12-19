@@ -43,8 +43,8 @@ func newWSEcho(t *testing.T, secure bool) string {
 	return s.URL
 }
 
-// collectWS drains records until the final (non-partial) WebSocket record
-// arrives, and returns it.
+// collectWS 持续取出记录，直到最终（非 Partial 的）WebSocket 记录
+// 到达并返回它。
 func collectWS(t *testing.T, records chan model.Record) model.Record {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
@@ -162,8 +162,8 @@ func TestCapturesPlainWebSocket(t *testing.T) {
 	conn.Close()
 
 	rec := collectWS(t, records)
-	// go-mitmproxy only exposes the CONNECT flow for plain ws:// tunnels, so
-	// the path is unknown here; the scheme and host must still be right.
+	// 明文 ws:// 隧道下 go-mitmproxy 只暴露 CONNECT 流程，因此
+	// 这里路径未知；协议和主机仍必须正确。
 	checkWSRecord(t, rec, "")
 	if !strings.HasPrefix(rec.URL, "ws://"+u.Host) {
 		t.Errorf("ws url = %q, want ws://%s prefix", rec.URL, u.Host)

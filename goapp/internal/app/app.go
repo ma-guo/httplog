@@ -26,8 +26,8 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/webhook"
 )
 
-// App owns the proxy, store, CA page, SOCKS listener and system proxy state.
-// It has no UI dependency so it can run headless in tests.
+// App 持有代理、存储、CA 下载页、SOCKS 监听和系统代理状态。
+// 它不依赖界面，因此可以在测试中无头运行。
 type App struct {
 	cfgMu   sync.Mutex
 	cfg     config.Config
@@ -57,7 +57,7 @@ type App struct {
 	caTrustAt    time.Time
 }
 
-// New loads configuration from cfgPath.
+// New 从 cfgPath 加载配置。
 func New(cfgPath string) (*App, error) {
 	if cfgPath == "" {
 		cfgPath = config.DefaultPath()
@@ -100,20 +100,20 @@ func New(cfgPath string) (*App, error) {
 	return a, nil
 }
 
-// Config returns a copy of the current configuration.
+// Config 返回当前配置的副本。
 func (a *App) Config() config.Config {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
 	return a.cfg
 }
 
-// ConfigPath returns where config.json lives.
+// ConfigPath 返回 config.json 所在位置。
 func (a *App) ConfigPath() string { return a.cfgPath }
 
-// Store exposes the capture store.
+// Store 暴露抓包存储。
 func (a *App) Store() *store.Store { return a.store }
 
-// Status returns the current status snapshot.
+// Status 返回当前状态快照。
 func (a *App) Status() model.Status {
 	a.cfgMu.Lock()
 	cfg := a.cfg
@@ -184,9 +184,9 @@ func (a *App) notifyStatus() {
 	}
 }
 
-// caTrust reports whether the CA is trusted by the OS user store. The answer is
-// cached briefly because the UI polls Status, and on macOS the check spawns a
-// `security` process.
+// caTrust 报告 CA 是否被操作系统用户证书库信任。结果会短暂缓存，
+// 因为界面会轮询 Status，而在 macOS 上每次检查都要启动一个
+// `security` 进程。
 func (a *App) caTrust(caPath string) (bool, bool) {
 	a.caTrustMu.Lock()
 	defer a.caTrustMu.Unlock()
@@ -198,8 +198,8 @@ func (a *App) caTrust(caPath string) (bool, bool) {
 	return trusted, known
 }
 
-// Start starts the MITM proxy and optional services. When the configuration
-// asks for it, the system proxy is pointed at the new listener as well.
+// Start 启动 MITM 代理及可选服务。当配置要求时，
+// 系统代理也会指向新的监听地址。
 func (a *App) Start() error {
 	a.lifeMu.Lock()
 	err := a.startLocked()
@@ -271,9 +271,9 @@ func (a *App) startLocked() error {
 	return nil
 }
 
-// Stop stops services, restoring the system proxy first. If the system proxy
-// belongs to this app and cannot be restored, the proxy keeps running so the
-// machine does not lose connectivity.
+// Stop 停止各项服务，先还原系统代理。如果系统代理
+// 属于本应用却无法还原，代理会继续运行，
+// 以免机器断网。
 func (a *App) Stop() error {
 	a.lifeMu.Lock()
 	err := a.stopLocked(true)
@@ -307,9 +307,9 @@ func (a *App) stopLocked(restoreProxy bool) error {
 	return nil
 }
 
-// Restart applies configuration changes that need a new listener. When the
-// system proxy is ours, it is re-applied after the listeners restart so the
-// user is not asked for authorization twice.
+// Restart 应用需要新监听地址的配置变更。当
+// 系统代理归本应用时，会在监听重启后重新接管，
+// 避免用户被要求授权两次。
 func (a *App) Restart() error {
 	a.lifeMu.Lock()
 	err := a.restartLocked()
@@ -321,7 +321,7 @@ func (a *App) Restart() error {
 func (a *App) restartLocked() error {
 	wasRunning := a.running
 	if !wasRunning {
-		// Configuration changes apply the next time the proxy starts.
+		// 配置变更在下次启动代理时生效。
 		return nil
 	}
 	sysOn := a.sys.Enabled()
@@ -345,7 +345,7 @@ func (a *App) restartLocked() error {
 	return nil
 }
 
-// SetConfig merges a patch, saves it and restarts listeners as needed.
+// SetConfig 合并补丁、保存并按需重启监听。
 func (a *App) SetConfig(patch map[string]any) (config.Config, error) {
 	a.cfgMu.Lock()
 	old := a.cfg
@@ -357,8 +357,8 @@ func (a *App) SetConfig(patch map[string]any) (config.Config, error) {
 	return a.applyConfig(merged)
 }
 
-// ReplaceConfig replaces the whole configuration, as when importing a settings
-// file, and applies it like SetConfig.
+// ReplaceConfig 替换整份配置（如导入设置文件时），
+// 并像 SetConfig 一样应用。
 func (a *App) ReplaceConfig(cfg config.Config) (config.Config, error) {
 	return a.applyConfig(cfg)
 }
@@ -394,21 +394,21 @@ func (a *App) applyConfig(cfg config.Config) (config.Config, error) {
 	return cfg, err
 }
 
-// StartUploader begins the background log reporter.
+// StartUploader 启动后台日志上报。
 func (a *App) StartUploader() {
 	if a.up != nil {
 		a.up.Start()
 	}
 }
 
-// StartWebhook begins the background webhook worker.
+// StartWebhook 启动后台 Webhook 推送任务。
 func (a *App) StartWebhook() {
 	if a.hook != nil {
 		a.hook.Start()
 	}
 }
 
-// WebhookStatus returns the push counters for the settings page.
+// WebhookStatus 返回设置页用的推送计数。
 func (a *App) WebhookStatus() model.WebhookStatus {
 	if a.hook == nil {
 		return model.WebhookStatus{}
@@ -416,7 +416,7 @@ func (a *App) WebhookStatus() model.WebhookStatus {
 	return a.hook.Status()
 }
 
-// UploadStatus returns the reporting state for the settings page.
+// UploadStatus 返回设置页用的上报状态。
 func (a *App) UploadStatus() model.UploadStatus {
 	if a.up == nil {
 		return model.UploadStatus{}
@@ -424,7 +424,7 @@ func (a *App) UploadStatus() model.UploadStatus {
 	return a.up.Status()
 }
 
-// UploadNow reports the local archives immediately.
+// UploadNow 立即上报本地归档。
 func (a *App) UploadNow() model.UploadResult {
 	if a.up == nil {
 		return model.UploadResult{OK: false, Message: "上报尚未就绪"}
@@ -432,7 +432,7 @@ func (a *App) UploadNow() model.UploadResult {
 	return a.up.ReportNow()
 }
 
-// SetSystemProxy turns the OS-wide proxy on or off.
+// SetSystemProxy 开启或关闭系统级代理。
 func (a *App) SetSystemProxy(on bool) error {
 	if on {
 		a.lifeMu.Lock()
@@ -460,8 +460,8 @@ func (a *App) SetSystemProxy(on bool) error {
 	return nil
 }
 
-// RestoreSystemProxyIfNeeded recovers from a crash that left the system proxy
-// pointing at us.
+// RestoreSystemProxyIfNeeded 从崩溃后残留的
+// 系统代理中恢复。
 func (a *App) RestoreSystemProxyIfNeeded() error {
 	err := a.sys.RestoreIfNeeded()
 	if err != nil {
@@ -473,7 +473,7 @@ func (a *App) RestoreSystemProxyIfNeeded() error {
 	return err
 }
 
-// Shutdown restores the system proxy and stops everything.
+// Shutdown 还原系统代理并停止所有服务。
 func (a *App) Shutdown() error {
 	a.lifeMu.Lock()
 	err := a.stopLocked(true)
@@ -506,8 +506,8 @@ func (a *App) startSocksLocked(cfg config.Config) {
 	a.socks = s
 }
 
-// logRules writes the effective capture rules, so the runtime log shows what
-// the proxy is filtering by.
+// logRules 写出当前生效的捕获规则，便于运行日志查看
+// 代理按什么过滤。
 func logRules(cfg config.Config) {
 	r := cfg.Rules
 	log.Printf("捕获规则: enabled=%v hosts=%v urlInclude=%v urlExclude=%d项 methods=%v",
@@ -517,12 +517,15 @@ func logRules(cfg config.Config) {
 	} else {
 		log.Printf("解密端口: %v（其余端口按原始 TCP 直通）", cfg.MitmPorts)
 	}
+	if len(cfg.MitmBypassHosts) > 0 {
+		log.Printf("不解密主机: %v（始终按原始 TCP 直通，TLS 端到端）", cfg.MitmBypassHosts)
+	}
 }
 
 func (a *App) handleRecord(rec model.Record) {
-	// The proxy filters before recording; re-checking here keeps the list,
-	// archives and uploads consistent even when the rules changed while a
-	// flow was in flight.
+	// 代理在记录前已过滤；这里再检查一次，确保记录列表、
+	// 归档和上报保持一致，即使规则在流程
+	// 进行期间发生了变化。
 	method := rec.Method
 	if strings.EqualFold(method, "WS") {
 		method = "GET"
@@ -536,7 +539,7 @@ func (a *App) handleRecord(rec model.Record) {
 	}
 }
 
-// InstallCA trusts the generated CA.
+// InstallCA 信任生成的 CA。
 func (a *App) InstallCA() model.InstallResult {
 	a.lifeMu.Lock()
 	proxy := a.proxy
@@ -553,7 +556,7 @@ func (a *App) InstallCA() model.InstallResult {
 	}
 	res := installca.Install(caPath)
 	if res.OK {
-		// Rejections seen before the install are no longer actionable.
+		// 安装之前的拒绝记录已不再有参考意义。
 		logging.ResetTLSRejects()
 	}
 	a.caTrustMu.Lock()
@@ -562,7 +565,7 @@ func (a *App) InstallCA() model.InstallResult {
 	return model.InstallResult{OK: res.OK, Message: res.Message}
 }
 
-// Export writes the in-memory capture to JSONL or HAR.
+// Export 把内存中的抓包结果写成 JSONL 或 HAR。
 func (a *App) Export(format string) (string, error) {
 	if format == "har" {
 		return a.store.ExportHAR("")
@@ -570,7 +573,7 @@ func (a *App) Export(format string) (string, error) {
 	return a.store.ExportJSONL("")
 }
 
-// NetworkInfo describes how other devices reach this machine.
+// NetworkInfo 描述其他设备如何连接到本机。
 func (a *App) NetworkInfo() model.NetworkInfo {
 	cfg := a.Config()
 	ips := localIPv4s()
@@ -638,7 +641,7 @@ func localIPv4s() []string {
 	return out
 }
 
-// WaitForCA blocks until the CA file exists (or the timeout expires).
+// WaitForCA 阻塞直到 CA 文件存在（或超时）。
 func (a *App) WaitForCA(timeout time.Duration) string {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {

@@ -2,11 +2,11 @@ package model
 
 import "strings"
 
-// HeaderMap keeps HTTP headers in the shape the frontend and HAR export
-// expect: one string per header name.
+// HeaderMap 以界面和 HAR 导出期望的形式保存 HTTP 头：
+// 每个头名称对应一个字符串。
 type HeaderMap map[string]string
 
-// WSMessage is one WebSocket message.
+// WSMessage 是一条 WebSocket 消息。
 type WSMessage struct {
 	Ts     int64  `json:"ts"`
 	Dir    string `json:"dir"`
@@ -15,7 +15,7 @@ type WSMessage struct {
 	Binary bool   `json:"binary,omitempty"`
 }
 
-// Record is one captured flow.
+// Record 是一条捕获的流量记录。
 type Record struct {
 	ID              int64       `json:"id"`
 	UUID            string      `json:"uuid,omitempty"`
@@ -41,18 +41,18 @@ type Record struct {
 	Redacted        bool        `json:"redacted"`
 	WSMessages      []WSMessage `json:"wsMessages,omitempty"`
 	WSCloseCode     *int        `json:"wsCloseCode,omitempty"`
-	// Partial marks a live WebSocket update that is not archived yet.
+	// Partial 标记尚未归档的实时 WebSocket 更新。
 	Partial bool `json:"-"`
 }
 
-// Clean returns a copy whose strings are valid UTF-8.
+// Clean 返回所有字符串均为合法 UTF-8 的副本。
 //
-// Records hold the raw bytes of requests and responses, and binary bodies
-// (images, fonts, protobuf, or gzip that failed to decode) are not valid
-// UTF-8. The app's IPC layer uses encoding/json/v2, which refuses to encode
-// such strings; GetFlow then fails and the detail panel stays empty. Sanitize
-// at the store boundary so every reader (IPC, export, upload, webhook) gets a
-// value it can serialize.
+// 记录保存请求和响应的原始字节，而二进制响应体
+// （图片、字体、protobuf 或解压失败的 gzip）不是合法
+// UTF-8。应用的 IPC 层使用 encoding/json/v2，它拒绝编码
+// 这类字符串；GetFlow 随后失败，详情面板一直空白。在
+// 存储边界做清洗，让每个读取方（IPC、导出、上报、Webhook）都拿到
+// 可序列化的值。
 func (r Record) Clean() Record {
 	if r.ReqHeaders != nil {
 		r.ReqHeaders = cleanHeaders(r.ReqHeaders)
@@ -61,10 +61,10 @@ func (r Record) Clean() Record {
 		r.RespHeaders = cleanHeaders(r.RespHeaders)
 	}
 	if r.WSMessages != nil && !r.Partial {
-		// Partial updates are emitted for every WebSocket message; scanning the
-		// whole history there would make a long socket quadratic. WebSocket
-		// text is sanitized when each message is stored (mitm.WebSocketMessage),
-		// so the full pass only needs to run when the flow finalizes.
+		// 每条 WebSocket 消息都会发出一次 Partial 更新；在那里扫描
+		// 全部历史会让长连接退化成平方复杂度。WebSocket
+		// 文本在每条消息存储时就已清洗（mitm.WebSocketMessage），
+		// 因此完整扫描只需在流程定稿时执行。
 		msgs := make([]WSMessage, len(r.WSMessages))
 		copy(msgs, r.WSMessages)
 		for i := range msgs {
@@ -88,8 +88,8 @@ func (r Record) Clean() Record {
 	return r
 }
 
-// ToValidUTF8 replaces invalid bytes with U+FFFD so the value can be encoded
-// as JSON (encoding/json/v2 rejects invalid UTF-8 instead of replacing it).
+// ToValidUTF8 用 U+FFFD 替换非法字节，使值可以编码为
+// JSON（encoding/json/v2 会拒绝而非替换非法 UTF-8）。
 func ToValidUTF8(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
 
 func cleanHeaders(h HeaderMap) HeaderMap {
@@ -100,7 +100,7 @@ func cleanHeaders(h HeaderMap) HeaderMap {
 	return out
 }
 
-// Summary is the compact row sent to the list view.
+// Summary 是发给列表视图的紧凑行数据。
 type Summary struct {
 	ID              int64  `json:"id"`
 	Ts              int64  `json:"ts"`
@@ -130,7 +130,7 @@ func (r Record) Summary() Summary {
 	}
 }
 
-// FlowQuery filters the list view.
+// FlowQuery 过滤列表视图。
 type FlowQuery struct {
 	Q        string `json:"q"`
 	Method   string `json:"method"`
@@ -141,13 +141,13 @@ type FlowQuery struct {
 	BeforeID int64  `json:"beforeId,omitempty"`
 }
 
-// ListResult is returned by list calls.
+// ListResult 是列表调用的返回值。
 type ListResult struct {
 	Total int       `json:"total"`
 	Items []Summary `json:"items"`
 }
 
-// Stats summarizes the in-memory records.
+// Stats 汇总内存中的记录。
 type Stats struct {
 	Total    int            `json:"total"`
 	Bytes    int64          `json:"bytes"`
@@ -155,7 +155,7 @@ type Stats struct {
 	ByMethod map[string]int `json:"byMethod"`
 }
 
-// Status is the proxy/app status sent to the UI.
+// Status 是发给界面的代理/应用状态。
 type Status struct {
 	Running      bool   `json:"running"`
 	Port         int    `json:"port"`
@@ -165,12 +165,12 @@ type Status struct {
 	CaReady      bool   `json:"caReady"`
 	CaTrusted    bool   `json:"caTrusted"`
 	CaTrustKnown bool   `json:"caTrustKnown"`
-	// TLSRejects counts client-side "unknown certificate" alerts. A non-zero
-	// value means the target app does not trust the CA, so every HTTPS request
-	// fails inside the app even though the proxy is healthy.
+	// TLSRejects 统计客户端 "unknown certificate" 告警次数。
+	// 非零表示目标应用不信任本 CA，
+	// 即使代理正常，它的 HTTPS 请求也会在应用内失败。
 	TLSRejects int64 `json:"tlsRejects"`
-	// Tunnels counts CONNECT connections relayed as raw TCP instead of being
-	// decrypted (private protocols on non-HTTP ports).
+	// Tunnels 统计按原始 TCP 直通而非解密的 CONNECT 连接数
+	// （非 HTTP 端口上的私有协议）。
 	Tunnels       int    `json:"tunnels"`
 	Error         string `json:"error,omitempty"`
 	Pending       int    `json:"pending"`
@@ -189,20 +189,20 @@ type Status struct {
 	InterfaceAddr string `json:"interfaceAddr,omitempty"`
 }
 
-// InstallResult is returned by CA installation.
+// InstallResult 是 CA 安装操作的返回值。
 type InstallResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
 }
 
-// ExportResult is returned by JSONL/HAR export.
+// ExportResult 是 JSONL/HAR 导出的返回值。
 type ExportResult struct {
 	OK      bool   `json:"ok"`
 	Path    string `json:"path,omitempty"`
 	Message string `json:"message,omitempty"`
 }
 
-// UploadStatus describes the log reporting state shown in the settings page.
+// UploadStatus 描述设置页显示的日志上报状态。
 type UploadStatus struct {
 	Enabled      bool   `json:"enabled"`
 	URL          string `json:"url,omitempty"`
@@ -215,7 +215,7 @@ type UploadStatus struct {
 	PendingBytes int64  `json:"pendingBytes"`
 }
 
-// UploadResult is returned by a manual report.
+// UploadResult 是手动上报的返回值。
 type UploadResult struct {
 	OK      bool   `json:"ok"`
 	Files   int    `json:"files"`
@@ -223,7 +223,7 @@ type UploadResult struct {
 	Message string `json:"message,omitempty"`
 }
 
-// WebhookStatus describes the webhook push state shown in the settings page.
+// WebhookStatus 描述设置页显示的 Webhook 推送状态。
 type WebhookStatus struct {
 	Enabled  bool   `json:"enabled"`
 	URL      string `json:"url,omitempty"`
@@ -235,14 +235,14 @@ type WebhookStatus struct {
 	QueueLen int    `json:"queueLen"`
 }
 
-// WebhookPayload is the body POSTed for every recorded flow.
+// WebhookPayload 是每条记录 POST 的请求体。
 type WebhookPayload struct {
 	Curl   string            `json:"curl"`
 	Data   string            `json:"data"`
 	Header map[string]string `json:"header"`
 }
 
-// NetworkInfo describes how other devices can reach this machine.
+// NetworkInfo 描述其他设备如何连接到本机。
 type NetworkInfo struct {
 	LocalIPs     []string `json:"localIps"`
 	ProxyAddress string   `json:"proxyAddress"`
@@ -251,7 +251,7 @@ type NetworkInfo struct {
 	SocksAddress string   `json:"socksAddress"`
 }
 
-// ConfigView is what the UI reads at startup.
+// ConfigView 是界面启动时读取的配置。
 type ConfigView struct {
 	Config     any    `json:"config"`
 	ConfigPath string `json:"configPath"`

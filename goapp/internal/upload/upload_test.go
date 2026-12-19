@@ -49,8 +49,8 @@ func newCollector(t *testing.T, code int) (*collector, *httptest.Server) {
 		if c.body != "" {
 			_, _ = w.Write([]byte(c.body))
 		} else if c.code >= 200 && c.code < 300 {
-			// A real collector acknowledges the upload with the literal
-			// "success" string; only then are local logs deleted.
+			// 真实收集端用字面量
+			// "success" 字符串确认上传，此时才删除本地日志。
 			_, _ = w.Write([]byte(`{"success":"success"}`))
 		}
 	}))
@@ -115,7 +115,7 @@ func TestReportNowUploadsAndDeletes(t *testing.T) {
 	if n, _ := st.ArchiveStats(); n != 0 {
 		t.Fatalf("上报后应删除本地日志，剩余 %d 个文件", n)
 	}
-	// The store must keep appending after a report.
+	// 上报之后存储必须继续追加。
 	st.Add(record(t, 9))
 	if n, _ := st.ArchiveStats(); n != 1 {
 		t.Fatalf("上报后应能继续写日志，实际 %d 个文件", n)
@@ -315,7 +315,7 @@ func TestRequestTimeout(t *testing.T) {
 
 func TestReportTimesOutAndKeepsLogs(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Slow collector: the client must give up before this returns.
+		// 收集端很慢：客户端必须在此返回前放弃。
 		time.Sleep(1500 * time.Millisecond)
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -457,7 +457,7 @@ func TestMaybeReportTriggersBySize(t *testing.T) {
 	cfg := config.Default()
 	cfg.Upload = config.Upload{Enabled: true, URL: srv.URL, IntervalMinutes: 60, SizeMB: 1}
 	up := newReporter(t, st, &cfg)
-	up.lastRun = time.Now() // interval is far from firing
+	up.lastRun = time.Now() // 离下次触发时间还早
 	up.maybeReport()
 
 	if c.calls != 1 {

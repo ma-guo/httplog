@@ -24,8 +24,8 @@ function isWindows() {
   return /Win/i.test(navigator.platform || navigator.userAgent || '');
 }
 
-// The backend reports real paths, which already use the platform separator.
-// Only build a fallback when status has not arrived yet.
+// 后端报告的是真实路径，已经使用平台分隔符。
+// 仅在 status 尚未到达时构建回退路径。
 function caPemPath() {
   if (state.status && state.status.caPath) return state.status.caPath;
   const dir = state.config && state.config.sslCaDir;
@@ -179,7 +179,7 @@ async function refreshUploadStatus() {
   try {
     renderUploadStatus(await ec.uploadStatus());
   } catch {
-    // Status is informative; a failed refresh must not break the page.
+    // status 只是提示信息；刷新失败不能让页面崩溃。
   }
 }
 
@@ -187,7 +187,7 @@ async function refreshWebhookStatus() {
   try {
     renderWebhookStatus(await ec.webhookStatus());
   } catch {
-    // Status is informative; a failed refresh must not break the page.
+    // status 只是提示信息；刷新失败不能让页面崩溃。
   }
 }
 
@@ -201,7 +201,7 @@ function onFlow(f) {
     scheduleReload();
     return;
   }
-  // On older pages the visible window stays put; only the first page streams.
+  // 旧页面中可见窗口保持不动；只有第一页是流式的。
   if (state.page === 0) {
     const known = state.flows.some((x) => x.id === f.id);
     upsertFlow(f);
@@ -619,8 +619,8 @@ async function selectFlow(id, keepScroll) {
   try {
     flow = await ec.getFlow(id);
   } catch (err) {
-    // A failed fetch used to leave the panel showing the previous request
-    // with no hint that anything went wrong. Say so instead.
+    // 以前抓取失败时，面板会继续显示上一个请求，
+    // 也没有任何出错提示。现在改为明确提示。
     toast(`读取记录失败：${err.message}`, 'err');
     return;
   }
@@ -722,7 +722,7 @@ async function copy(text, label) {
       return;
     }
   } catch {
-    // Fall through to the legacy path below.
+    // 继续走下面的旧路径。
   }
   const area = document.createElement('textarea');
   area.value = text;

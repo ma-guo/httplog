@@ -20,12 +20,12 @@ func TestHostMatches(t *testing.T) {
 		{"api.example.com:8080", "api.example.com", true},
 		{"", "*.example.com", false},
 		{"api.example.com", "", false},
-		// A bare "*" matches every host, including deep subdomains.
+		// 单独的 "*" 匹配所有主机，包括深层子域名。
 		{"api.qq.com", "*", true},
 		{"a.b.c.qq.com:443", "*", true},
 		{"qq.com", "*", true},
 		{"", "*", true},
-		// "*.qq.com" matches the domain and any depth of subdomain.
+		// "*.qq.com" 匹配该域名及任意深度的子域名。
 		{"api.qq.com", "*.qq.com", true},
 		{"a.b.qq.com", "*.qq.com", true},
 		{"qq.com", "*.qq.com", true},
@@ -68,7 +68,7 @@ func TestMatch(t *testing.T) {
 		t.Fatal("disabled rules must not record")
 	}
 
-	// Only "*" in the host list records every domain.
+	// 主机列表中只有 "*" 时会记录所有域名。
 	anyHost := config.Rules{Enabled: true, Hosts: []string{"*"}, Methods: []string{"GET"}}
 	if !Match(anyHost, "GET", "https://anything.example/api", "anything.example") {
 		t.Fatal("* should match every host")
@@ -93,5 +93,27 @@ func TestHostsMatchIgnoresMethodAndPathFilters(t *testing.T) {
 	off.Enabled = false
 	if HostsMatch(off, "crmsvc.workec.com:443") {
 		t.Fatal("disabled rules should not match")
+	}
+}
+
+func TestHostsAnyMatchesWildcardsAndPorts(t *testing.T) {
+	patterns := []string{"im1.ecqun.com", "*.example.test"}
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"im1.ecqun.com:443", true},
+		{"IM1.ECQUN.COM:1863", true},
+		{"sub.example.test:443", true},
+		{"example.test:443", true},
+		{"workec.com:443", false},
+	}
+	for _, tc := range cases {
+		if got := HostsAny(tc.host, patterns); got != tc.want {
+			t.Errorf("HostsAny(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
+	if HostsAny("im1.ecqun.com:443", nil) {
+		t.Error("empty pattern list should match nothing")
 	}
 }

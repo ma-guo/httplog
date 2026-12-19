@@ -36,8 +36,8 @@ func platformInstall(caPath string) Result {
 	return Result{OK: true, Message: "CA 已加入系统钥匙串。重启目标应用后生效。"}
 }
 
-// trustStatus asks the Security framework, which is what Safari/Chrome/CEF use
-// on macOS, whether the certificate is trusted as a root.
+// trustStatus 询问 Security 框架（Safari/Chrome/CEF 在 macOS 上
+// 用的就是它）该证书是否作为根证书受信任。
 func trustStatus(caPath string) (bool, bool) {
 	if _, err := run("security", "verify-cert", "-c", caPath, "-p", "ssl"); err != nil {
 		return false, true

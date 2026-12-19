@@ -8,15 +8,15 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/config"
 )
 
-// HostMatches reports whether host matches pattern. Patterns are exact
-// hostnames or wildcards such as "*.example.com".
+// HostMatches 报告 host 是否匹配 pattern。模式是精确
+// 主机名，或 "*.example.com" 这样的通配符。
 func HostMatches(host, pattern string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
 	p := strings.ToLower(strings.TrimSpace(pattern))
 	if p == "" {
 		return false
 	}
-	// Compare against the hostname without a port as well.
+	// 同时与去掉端口后的主机名比较。
 	if hp := stripPort(h); hp != h {
 		if hostMatchesName(hp, p) {
 			return true
@@ -26,7 +26,7 @@ func HostMatches(host, pattern string) bool {
 }
 
 func hostMatchesName(h, p string) bool {
-	// A single "*" matches every host.
+	// 单独的 "*" 匹配所有主机。
 	if p == "*" {
 		return true
 	}
@@ -44,9 +44,20 @@ func stripPort(h string) string {
 	return h
 }
 
-// HostsMatch reports whether a host passes the host part of the rules. It is
-// used for diagnostics on a CONNECT, before the request method and path are
-// known, to explain why a decrypted host may not show up in the record list.
+// HostsAny 报告 host 是否匹配 patterns 中任意一项。它用于
+// “不解密这些主机”列表，该列表独立于捕获规则。
+func HostsAny(host string, patterns []string) bool {
+	for _, p := range patterns {
+		if HostMatches(host, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// HostsMatch 报告主机是否通过规则中的主机部分。它用于
+// CONNECT 时的诊断：此时请求方法和路径尚不可知，
+// 用它解释为什么已解密的主机可能不出现在记录列表里。
 func HostsMatch(r config.Rules, host string) bool {
 	if !r.Enabled {
 		return false
@@ -62,7 +73,7 @@ func HostsMatch(r config.Rules, host string) bool {
 	return false
 }
 
-// Match decides whether a flow is recorded. It never affects forwarding.
+// Match 决定一条流量是否被记录，从不影响转发。
 func Match(r config.Rules, method, rawURL, host string) bool {
 	if !r.Enabled {
 		return false
@@ -114,7 +125,7 @@ func Match(r config.Rules, method, rawURL, host string) bool {
 	return true
 }
 
-// SplitURL derives host (with port) and path from a URL, tolerating bad input.
+// SplitURL 从 URL 中提取 host（含端口）和 path，并容忍畸形输入。
 func SplitURL(raw string) (host, path string) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {

@@ -1,13 +1,13 @@
 //go:build !windows
 
-// Package clientproc maps a proxied TCP connection back to the process that
-// opened it. Other platforms do not need it for the Windows EC debugging flow,
-// so Lookup always reports "unknown" there.
+// clientproc 包把经代理的 TCP 连接映射回打开它的进程。
+// 其他平台在 Windows EC 调试流程中用不到它，
+// 因此 Lookup 在这些平台上总是报告 "unknown"。
 package clientproc
 
-// Lookup returns the pid and executable name that owns localAddr. It is only
-// implemented on Windows.
+// Lookup 返回拥有 localAddr 的 pid 和可执行文件名。它只在
+// Windows 上实现。
 func Lookup(localAddr string) (uint32, string) { return 0, "" }
 
-// Describe returns a short "name pid N" description, or "" off Windows.
+// Describe 返回简短的 "name pid N" 描述，非 Windows 上返回 ""。
 func Describe(localAddr string) string { return "" }

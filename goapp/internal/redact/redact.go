@@ -10,8 +10,8 @@ import (
 	"github.com/ma-guo/ec-recorder/internal/model"
 )
 
-// MaskValue replaces a sensitive value with a mask. Credential prefixes such
-// as "Bearer" are kept.
+// MaskValue 用掩码替换敏感值。像 "Bearer" 这样的
+// 凭证前缀会保留。
 func MaskValue(v any) any {
 	if v == nil {
 		return nil
@@ -40,7 +40,7 @@ func MaskValue(v any) any {
 }
 
 func itoa(n int) string {
-	// small helper to avoid pulling strconv formatting differences
+	// 小工具，避免引入 strconv 的格式差异
 	if n == 0 {
 		return "0"
 	}
@@ -54,7 +54,7 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
-// IsSensitive reports whether key contains any configured sensitive key.
+// IsSensitive 报告 key 是否包含任一配置的敏感键。
 func IsSensitive(key string, keys []string) bool {
 	k := strings.ToLower(key)
 	for _, rk := range keys {
@@ -65,7 +65,7 @@ func IsSensitive(key string, keys []string) bool {
 	return false
 }
 
-// Headers masks sensitive header values.
+// Headers 对敏感请求头值做掩码。
 func Headers(h model.HeaderMap, keys []string) model.HeaderMap {
 	out := make(model.HeaderMap, len(h))
 	for k, v := range h {
@@ -81,7 +81,7 @@ func Headers(h model.HeaderMap, keys []string) model.HeaderMap {
 	return out
 }
 
-// Body masks JSON or form bodies according to contentType.
+// Body 根据 contentType 对 JSON 或表单请求体做掩码。
 func Body(text, contentType string, keys []string) string {
 	if text == "" {
 		return text
@@ -160,7 +160,7 @@ func formText(text string, keys []string) string {
 	return vals.Encode()
 }
 
-// Query masks sensitive query parameters in rawURL.
+// Query 对 rawURL 中的敏感查询参数做掩码。
 func Query(rawURL string, keys []string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {

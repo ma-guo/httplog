@@ -18,8 +18,8 @@ var (
 	trayIconDisabled = makeTrayIcon(false)
 )
 
-// makeTrayIcon draws the menu bar icon: a rounded app tile with three log
-// lines. It is green while the proxy runs and muted gray while it is stopped.
+// makeTrayIcon 绘制菜单栏图标：圆角应用方块配三条日志
+// 线。代理运行时为绿色，停止时为灰色。
 func makeTrayIcon(active bool) []byte {
 	const size = 32
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
@@ -43,7 +43,7 @@ func makeTrayIcon(active bool) []byte {
 	return buf.Bytes()
 }
 
-// fillRoundRect draws an anti-aliased rounded rectangle.
+// fillRoundRect 绘制抗锯齿圆角矩形。
 func fillRoundRect(img *image.RGBA, x0, y0, x1, y1, r float64, c color.RGBA) {
 	b := img.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -57,8 +57,8 @@ func fillRoundRect(img *image.RGBA, x0, y0, x1, y1, r float64, c color.RGBA) {
 	}
 }
 
-// roundRectCoverage returns how much of a pixel lies inside the shape, using a
-// signed distance field for a smooth one-pixel edge.
+// roundRectCoverage 返回像素落在形状内的比例，
+// 使用有向距离场实现平滑的一像素边缘。
 func roundRectCoverage(px, py, x0, y0, x1, y1, r float64) float64 {
 	cx, cy := (x0+x1)/2, (y0+y1)/2
 	hx, hy := (x1-x0)/2-r, (y1-y0)/2-r
@@ -68,7 +68,7 @@ func roundRectCoverage(px, py, x0, y0, x1, y1, r float64) float64 {
 	return math.Max(0, math.Min(1, 0.5-d))
 }
 
-// blend composites c over the pixel with source-over alpha.
+// blend 以 source-over alpha 把 c 合成到像素上。
 func blend(img *image.RGBA, x, y int, c color.RGBA, coverage float64) {
 	i := img.PixOffset(x, y)
 	sa := float64(c.A) / 255 * coverage
@@ -86,18 +86,18 @@ func blend(img *image.RGBA, x, y int, c color.RGBA, coverage float64) {
 	img.Pix[i+3] = uint8(oa * 255)
 }
 
-// enterBackground hides the Dock icon while the window lives in the tray.
-// Other platforms ignore the activation policy.
+// enterBackground 在窗口驻留托盘时隐藏 Dock 图标。
+// 其他平台忽略激活策略。
 func (s *session) enterBackground() {
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 }
 
-// enterForeground restores the Dock icon when the window comes back.
+// enterForeground 在窗口重新出现时恢复 Dock 图标。
 func (s *session) enterForeground() {
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
 }
 
-// showWindow brings the main window back from the tray.
+// showWindow 从托盘重新显示主窗口。
 func (s *session) showWindow() {
 	s.enterForeground()
 	mygo.App.Show()
@@ -112,14 +112,14 @@ func (s *session) showWindow() {
 	w.Focus()
 }
 
-// quitApp is the explicit exit: it ends the process even when the window
-// would otherwise keep it running in the tray.
+// quitApp 是明确退出：即使窗口本应继续在托盘运行，
+// 它也会结束进程。
 func (s *session) quitApp() {
 	s.forceQuit.Store(true)
 	mygo.App.Quit()
 }
 
-// toggleProxy starts or stops the proxy from the tray menu.
+// toggleProxy 从托盘菜单启动或停止代理。
 func (s *session) toggleProxy(running bool) {
 	var err error
 	if running {
@@ -132,7 +132,7 @@ func (s *session) toggleProxy(running bool) {
 	}
 }
 
-// setupTray adds the menu bar icon and its menu.
+// setupTray 添加菜单栏图标及其菜单。
 func (s *session) setupTray() {
 	t, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "httplog",
@@ -147,7 +147,7 @@ func (s *session) setupTray() {
 	s.syncTray(s.app.Status())
 }
 
-// syncTray swaps the icon and menu to match the proxy state.
+// syncTray 根据代理状态切换图标和菜单。
 func (s *session) syncTray(st model.Status) {
 	if s.tray == nil {
 		return

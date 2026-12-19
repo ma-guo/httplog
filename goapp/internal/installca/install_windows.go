@@ -7,11 +7,11 @@ import (
 	"unsafe"
 )
 
-// Windows CryptoAPI entry points. Installing through CryptoAPI needs no
-// elevation and no PowerShell: the root goes into the current user's Root
-// store, which is what Chromium/CEF and WinHTTP read. The previous build shelled
-// out to certutil and then to an elevated PowerShell, and a declined UAC prompt
-// left the certificate untrusted while the UI still reported success.
+// Windows CryptoAPI 入口。通过 CryptoAPI 安装不需要提权，
+// 也不需要 PowerShell：根证书会放进当前用户的 Root
+// 存储区，Chromium/CEF 和 WinHTTP 读取的就是这里。旧版本会调用
+// certutil，再调用提权的 PowerShell；一旦 UAC 提示被拒绝，
+// 证书仍未受信任，界面却仍报告成功。
 var (
 	crypt32                              = syscall.NewLazyDLL("crypt32.dll")
 	procCertOpenStore                    = crypt32.NewProc("CertOpenStore")
@@ -30,11 +30,11 @@ const (
 	pkcs7AsnEncoding            = 0x00010000
 	certEncodingAll             = x509AsnEncoding | pkcs7AsnEncoding
 
-	// CERT_FIND_SHA1_HASH is (CERT_COMPARE_SHA1_HASH << CERT_COMPARE_SHIFT),
-	// i.e. 1 << 16. It used to be written as 0x00040000, which is actually
-	// CERT_FIND_MD5_HASH: the lookup then compared a 20-byte SHA-1 blob as an
-	// MD5 hash, so a correctly installed CA was never found. That made the UI
-	// show "未信任" and made the install report a bogus read-back failure.
+	// CERT_FIND_SHA1_HASH 等于 (CERT_COMPARE_SHA1_HASH << CERT_COMPARE_SHIFT)，
+	// 即 1 << 16。以前写成 0x00040000，那其实是
+	// CERT_FIND_MD5_HASH：查找时把 20 字节的 SHA-1 数据当作
+	// MD5 哈希来比较，因此正确安装的 CA 永远查不到。这会让界面
+	// 显示“未信任”，安装也误报回读失败。
 	certFindSHA1Hash = 1 << 16
 )
 
@@ -61,8 +61,8 @@ func platformInstall(caPath string) Result {
 		certStoreAddReplaceExisting,
 		uintptr(unsafe.Pointer(&added)),
 	)
-	// Read the store back before closing: a "success" that does not appear in
-	// the store is the failure mode that made the old flow silently useless.
+	// 关闭句柄前回读存储区：如果显示“成功”但存储区里
+	// 找不到，就是旧流程静默失效的失败模式。
 	found := added != 0 || certInStore(store, der)
 	if added != 0 {
 		procCertFreeCertificateContext.Call(added)
@@ -76,7 +76,7 @@ func platformInstall(caPath string) Result {
 		return Result{OK: false, Message: "证书库返回成功，但回读不到该证书。请手动双击导入：" +
 			manualCertPath(caPath)}
 	}
-	// Re-open a fresh handle: this is the same lookup the UI status uses.
+	// 重新打开一个新句柄：界面状态查询用的就是这次查找。
 	if trusted, _ := trustStatus(caPath); !trusted {
 		return Result{OK: false, Message: "证书已写入，但重新打开证书库仍查不到。请手动双击导入：" +
 			manualCertPath(caPath)}
@@ -86,12 +86,12 @@ func platformInstall(caPath string) Result {
 		fmt.Sprintf("%X", sum) + "）。请完全退出目标程序后重新启动。"}
 }
 
-// trustStatus looks the certificate up by SHA-1 thumbprint. Both the current
-// user's store and the local machine store are checked, because older builds
-// imported the CA machine-wide through an elevated certutil call; reporting
-// "not trusted" for that certificate was a false alarm. It queries the stores
-// directly instead of going through x509.SystemCertPool, whose result is cached
-// for the process lifetime and would still report the pre-install state.
+// trustStatus 按 SHA-1 指纹查找证书。当前用户存储区和
+// 本地计算机存储区都会检查，因为旧版本曾通过提权的
+// certutil 调用把 CA 导入到整台机器；对那张证书
+// 报告“未受信任”是误报。它直接查询存储区，
+// 而不经过 x509.SystemCertPool，因为后者的结果会在
+// 进程生命周期内缓存，仍会报告安装前的状态。
 func trustStatus(caPath string) (bool, bool) {
 	der, _, err := readCertDER(caPath)
 	if err != nil {
@@ -111,8 +111,8 @@ func trustStatus(caPath string) (bool, bool) {
 		}
 	}
 	if opened == 0 {
-		// Neither store could be opened. Reporting "not trusted" would send the
-		// user chasing a certificate problem that was really an access error.
+		// 两个存储区都打不开。报告“未受信任”会让
+		// 用户去排查其实是访问权限错误的证书问题。
 		return false, false
 	}
 	return false, true
@@ -154,8 +154,8 @@ func openRootStore(flags uintptr) (uintptr, error) {
 	return h, nil
 }
 
-// Crypt32 usually reports failure only through its return value, so errno is
-// often 0; avoid printing "The operation completed successfully" as an error.
+// Crypt32 通常只通过返回值报告失败，errno 往往是
+// 0；避免把 "The operation completed successfully" 当成错误打印出来。
 func errnoText(err error) string {
 	if err == nil {
 		return "未知错误"

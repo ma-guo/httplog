@@ -12,16 +12,20 @@ import (
 	"time"
 )
 
-// Server is a minimal SOCKS5 inbound. CONNECT requests that look like TLS are
-// relayed through the local HTTP proxy, so HTTPS is still decrypted and
-// recorded by the same MITM engine. Plain TCP is relayed directly.
-// Hooks lets the caller observe a SOCKS5 session. All fields are optional.
+// Server 是最简 SOCKS5 入口。形似 TLS 的 CONNECT 请求
+// 会经本地 HTTP 代理转发，因此 HTTPS 仍由同一套 MITM 引擎
+// 解密并记录。明文 TCP 直接转发。
+// Hooks 让调用方观察 SOCKS5 会话。所有字段可选。
 type Hooks struct {
-	// Direct reports a target that is not TLS/HTTP and is relayed untouched.
-	Direct func(host string, port int)
-	// Upstream reports the loopback address the local HTTP proxy sees for a
-	// connection, plus the real client address. It keeps process attribution
-	// working when SOCKS5 is served behind the shared entry.
+	// Bypass 报告必须原样转发的目标，即使它看起来
+	// 像 TLS 或 HTTP（配置的“不解密”主机列表）。
+	Bypass func(host string, port int) bool
+	// Direct 报告被原样转发的目标。命中 Bypass 列表
+	// 而非非 TLS/HTTP 协议时 bypassed 为 true。
+	Direct func(host string, port int, bypassed bool)
+	// Upstream 报告本地 HTTP 代理看到的回环地址
+	// 以及真实客户端地址。它让 SOCKS5 位于共享入口后面时
+	// 进程归属仍然准确。
 	Upstream func(localAddr, clientAddr string)
 }
 
@@ -34,13 +38,13 @@ type Server struct {
 	hooks     Hooks
 }
 
-// New creates a SOCKS5 server listening on addr. proxyAddr is the local HTTP
-// proxy used for TLS connections.
+// New 创建监听 addr 的 SOCKS5 服务。proxyAddr 是用于 TLS
+// 连接的本地 HTTP 代理。
 func New(addr, proxyAddr string) *Server {
 	return &Server{addr: addr, proxyAddr: proxyAddr}
 }
 
-// Start begins accepting connections.
+// Start 开始接受连接。
 func (s *Server) Start() error {
 	ln, err := net.Listen("tcp", s.addr)
 	if err != nil {
@@ -65,7 +69,7 @@ func (s *Server) Start() error {
 	return nil
 }
 
-// Stop closes the listener.
+// Stop 关闭监听。
 func (s *Server) Stop() {
 	s.once.Do(func() {
 		if s.ln != nil {
@@ -80,11 +84,11 @@ func (s *Server) handle(c net.Conn) error {
 	return Serve(c, nil, s.proxyAddr, s.hooks)
 }
 
-// Serve handles one SOCKS5 connection. br may hold bytes already read from c
-// (the shared HTTP/SOCKS5 entry peeks at the first byte before dispatching),
-// and may be nil. proxyAddr is the local recording HTTP proxy; TLS and plain
-// HTTP are relayed through it so they are still decrypted and recorded, while
-// everything else is tunnelled directly.
+// Serve 处理一条 SOCKS5 连接。br 可能已缓存从 c 读出的字节
+// （共享的 HTTP/SOCKS5 入口在分发前已探测首字节），
+// 也可以为 nil。proxyAddr 是本机录制用 HTTP 代理；TLS 和明文
+// HTTP 经它转发，因此仍会被解密记录，
+// 其余流量则直接隧道转发。
 func Serve(c net.Conn, br *bufio.Reader, proxyAddr string, hooks Hooks) error {
 	s := &Server{proxyAddr: proxyAddr, hooks: hooks}
 	if br == nil {
@@ -92,7 +96,7 @@ func Serve(c net.Conn, br *bufio.Reader, proxyAddr string, hooks Hooks) error {
 	}
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 
-	// Greeting: VER NMETHODS METHODS...
+	// 握手：VER NMETHODS METHODS...
 	hdr := make([]byte, 2)
 	if _, err := io.ReadFull(br, hdr); err != nil {
 		return err
@@ -104,12 +108,12 @@ func Serve(c net.Conn, br *bufio.Reader, proxyAddr string, hooks Hooks) error {
 	if _, err := io.ReadFull(br, methods); err != nil {
 		return err
 	}
-	// No authentication.
+	// 无需认证。
 	if _, err := c.Write([]byte{0x05, 0x00}); err != nil {
 		return err
 	}
 
-	// Request: VER CMD RSV ATYP DST.ADDR DST.PORT
+	// 请求：VER CMD RSV ATYP DST.ADDR DST.PORT
 	req := make([]byte, 4)
 	if _, err := io.ReadFull(br, req); err != nil {
 		return err
@@ -128,13 +132,19 @@ func Serve(c net.Conn, br *bufio.Reader, proxyAddr string, hooks Hooks) error {
 	}
 	port := int(binary.BigEndian.Uint16(portBuf))
 
-	// Success with a zero bound address.
+	// 返回成功和一个全零的绑定地址。
 	if _, err := c.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
 		return err
 	}
 	_ = c.SetDeadline(time.Time{})
 
-	// Peek the first byte to tell TLS from plaintext.
+	// “不解密”主机按字节直连目标，
+	// 客户端自己的 TLS 会话（及其证书校验）保持端到端。
+	if s.hooks.Bypass != nil && s.hooks.Bypass(host, port) {
+		return s.direct(c, br, host, port, true)
+	}
+
+	// 探测首字节以区分 TLS 和明文。
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	first, err := br.Peek(1)
 	_ = c.SetReadDeadline(time.Time{})
@@ -147,8 +157,8 @@ func Serve(c net.Conn, br *bufio.Reader, proxyAddr string, hooks Hooks) error {
 				return nil
 			}
 		} else if mayBeHTTPMethod(first[0]) {
-			// Peek a little more with a short deadline: a non-HTTP protocol
-			// must not wait for bytes that will never come.
+			// 用很短的超时多探测几个字节：非 HTTP 协议
+			// 不能等待永远不会到来的字节。
 			_ = c.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
 			head, _ := br.Peek(8)
 			_ = c.SetReadDeadline(time.Time{})
@@ -159,7 +169,7 @@ func Serve(c net.Conn, br *bufio.Reader, proxyAddr string, hooks Hooks) error {
 			}
 		}
 	}
-	return s.direct(c, br, host, port)
+	return s.direct(c, br, host, port, false)
 }
 
 func mayBeHTTPMethod(b byte) bool {
@@ -179,8 +189,8 @@ func isHTTPMethod(head []byte) bool {
 	return false
 }
 
-// viaHTTPProxy relays plaintext HTTP through the local recording proxy. The
-// request line is rewritten to the absolute form the proxy expects.
+// viaHTTPProxy 经本机录制代理转发明文 HTTP。
+// 请求行会重写为代理期望的绝对形式。
 func (s *Server) viaHTTPProxy(client net.Conn, cr *bufio.Reader, host string, port int) error {
 	up, err := net.DialTimeout("tcp", s.proxyAddr, 5*time.Second)
 	if err != nil {
@@ -272,14 +282,14 @@ func (s *Server) viaProxy(client net.Conn, cr *bufio.Reader, host string, port i
 	if len(resp) < 12 || resp[9] != '2' {
 		return fmt.Errorf("proxy connect failed: %s", firstLine(resp))
 	}
-	// Any bytes buffered after the CONNECT response belong to the tunnel.
+	// CONNECT 响应之后缓冲的字节都属于隧道。
 	pipe(client, cr, up, br)
 	return nil
 }
 
-func (s *Server) direct(client net.Conn, cr *bufio.Reader, host string, port int) error {
+func (s *Server) direct(client net.Conn, cr *bufio.Reader, host string, port int, bypassed bool) error {
 	if s.hooks.Direct != nil {
-		s.hooks.Direct(host, port)
+		s.hooks.Direct(host, port, bypassed)
 	}
 	up, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 10*time.Second)
 	if err != nil {

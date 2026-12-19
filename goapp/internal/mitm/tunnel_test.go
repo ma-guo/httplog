@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ func connectRequest(host string) *http.Request {
 func TestShouldInterceptHonoursMitmPorts(t *testing.T) {
 	cfg := config.Default()
 	cfg.MitmPorts = []int{443, 8443}
+	cfg.MitmBypassHosts = nil
 	p := &Proxy{opts: Options{Config: func() config.Config { return cfg }}}
 
 	cases := []struct {
@@ -29,7 +31,7 @@ func TestShouldInterceptHonoursMitmPorts(t *testing.T) {
 	}{
 		{"example.com:443", true},
 		{"example.com:8443", true},
-		// A CONNECT without an explicit port is not a private protocol marker.
+		// 没有显式端口的 CONNECT 不是私有协议标记。
 		{"example.com", true},
 		{"im1.ecqun.com:1863", false},
 		{"d1.ecqun.com:5342", false},
@@ -48,6 +50,7 @@ func TestShouldInterceptHonoursMitmPorts(t *testing.T) {
 func TestShouldInterceptWithoutPortListDecryptsEverything(t *testing.T) {
 	cfg := config.Default()
 	cfg.MitmPorts = nil
+	cfg.MitmBypassHosts = nil
 	p := &Proxy{opts: Options{Config: func() config.Config { return cfg }}}
 
 	if !p.shouldIntercept(connectRequest("im1.ecqun.com:1863")) {
@@ -55,6 +58,81 @@ func TestShouldInterceptWithoutPortListDecryptsEverything(t *testing.T) {
 	}
 	if n := p.Tunneled(); n != 0 {
 		t.Errorf("Tunneled() = %d, want 0", n)
+	}
+}
+
+// TestShouldInterceptBypassesConfiguredHosts 守护“不解密”列表。
+// EC 的 IM 通道用自带的根证书库校验证书，因此
+// 解密 im1.ecqun.com 会让它报告网络故障；即使在 443 上、
+// 即使其他情况会解密所有端口，它也必须被隧道转发。
+func TestShouldInterceptBypassesConfiguredHosts(t *testing.T) {
+	cfg := config.Default()
+	cfg.MitmPorts = []int{443, 8443}
+	cfg.MitmBypassHosts = []string{"im1.ecqun.com", "*.ecqun.com"}
+	p := &Proxy{opts: Options{Config: func() config.Config { return cfg }}}
+
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"im1.ecqun.com:443", false},
+		{"im1.ecqun.com:8443", false},
+		{"im2.ecqun.com:443", false},
+		{"workec.com:443", true},
+	}
+	for _, tc := range cases {
+		if got := p.shouldIntercept(connectRequest(tc.host)); got != tc.want {
+			t.Errorf("shouldIntercept(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
+	if n := p.Tunneled(); n != 3 {
+		t.Errorf("Tunneled() = %d, want 3", n)
+	}
+
+	// 即使端口列表为空（“解密所有端口”），Bypass 仍然优先。
+	cfg.MitmPorts = nil
+	if p.shouldIntercept(connectRequest("im1.ecqun.com:443")) {
+		t.Error("bypassed host must not be decrypted even with empty MitmPorts")
+	}
+}
+
+// TestBypassedHostKeepsEndToEndTLS 检查实际流量行为：位于
+// 绕过列表中的主机带着自己的证书到达后端（而非我们的 CA），
+// 并且不会产生记录。
+func TestBypassedHostKeepsEndToEndTLS(t *testing.T) {
+	backend := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "bypass-ok")
+	}))
+	t.Cleanup(backend.Close)
+	cfg := baseConfig(t)
+	cfg.MitmPorts = []int{443, 8443}
+	cfg.MitmBypassHosts = []string{"127.0.0.1"}
+	records := make(chan model.Record, 4)
+	p, addr := newProxy(t, cfg, records)
+	defer p.Stop()
+
+	resp, err := proxyClient(addr).Get(backend.URL + "/bypass")
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		t.Fatal("no peer certificate")
+	}
+	if got, want := resp.TLS.PeerCertificates[0].Raw, backend.Certificate().Raw; string(got) != string(want) {
+		t.Fatal("bypassed host was decrypted: client saw the MITM certificate instead of the backend certificate")
+	}
+	select {
+	case rec := <-records:
+		t.Fatalf("bypassed host should not be recorded: %+v", rec)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if n := p.Tunneled(); n < 1 {
+		t.Errorf("Tunneled() = %d, want >= 1", n)
 	}
 }
 

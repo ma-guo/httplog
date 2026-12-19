@@ -120,7 +120,7 @@ func writeRestore(b *strings.Builder, svc string, secure bool, ep Endpoint) {
 	}
 }
 
-// runAdminScript writes script and runs it through one authorization prompt.
+// runAdminScript 写入 script，并通过一次授权提示运行它。
 func runAdminScript(script string) error {
 	f, err := os.CreateTemp("", "httplog-proxy-*.sh")
 	if err != nil {

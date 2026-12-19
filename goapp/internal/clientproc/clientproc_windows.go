@@ -1,9 +1,9 @@
 //go:build windows
 
-// Package clientproc maps a proxied TCP connection back to the process that
-// opened it. A TLS alert only names the client socket, which is useless when
-// several apps share the proxy; the owning process tells the user whether the
-// failure belongs to EC, WeChat or a browser.
+// clientproc 包把经代理的 TCP 连接映射回打开它的进程。
+// TLS 告警只带客户端套接字，当多个应用共用
+// 代理时这毫无用处；所属进程能告诉用户故障属于
+// EC、微信还是浏览器。
 package clientproc
 
 import (
@@ -32,7 +32,7 @@ var (
 	procCloseHandle                = modKernel32.NewProc("CloseHandle")
 )
 
-// mibTCPRowOwnerPID matches MIB_TCPROW_OWNER_PID.
+// mibTCPRowOwnerPID 对应 MIB_TCPROW_OWNER_PID。
 type mibTCPRowOwnerPID struct {
 	State      uint32
 	LocalAddr  uint32
@@ -42,9 +42,9 @@ type mibTCPRowOwnerPID struct {
 	OwningPID  uint32
 }
 
-// Lookup returns the pid and executable name that owns localAddr
-// ("127.0.0.1:61071" as logged by the proxy). Zero and "" when unavailable,
-// e.g. for protected processes or after the socket has already closed.
+// Lookup 返回拥有 localAddr 的 pid 和可执行文件名
+// （即代理日志中的 "127.0.0.1:61071"）。无法获取时返回 0 和 ""，
+// 例如受保护进程或套接字已关闭。
 func Lookup(localAddr string) (uint32, string) {
 	_, portRaw, err := net.SplitHostPort(localAddr)
 	if err != nil {
@@ -61,8 +61,8 @@ func Lookup(localAddr string) (uint32, string) {
 	return pid, imageName(pid)
 }
 
-// Describe returns a short "name pid N" description of the process owning
-// localAddr, or "" when it cannot be determined.
+// Describe 返回拥有 localAddr 的进程的简短 "name pid N" 描述，
+// 无法确定时返回 ""。
 func Describe(localAddr string) string {
 	pid, name := Lookup(localAddr)
 	if pid == 0 {
@@ -100,7 +100,7 @@ func findPID(localPort uint16) uint32 {
 			}
 			return 0
 		}
-		// The table grew between the sizing call and this one; retry once more.
+		// 在探测大小和这次调用之间表又变大了；再重试一次。
 		if r != errorInsufficientBuffer {
 			return 0
 		}
@@ -108,8 +108,8 @@ func findPID(localPort uint16) uint32 {
 	return 0
 }
 
-// networkPort converts the port field, which the API stores in network byte
-// order in a DWORD, to a host-order port number.
+// networkPort 把 API 以网络字节序存储在 DWORD 中的端口字段
+// 转为主机字节序的端口号。
 func networkPort(v uint32) uint16 {
 	b := (*[4]byte)(unsafe.Pointer(&v))
 	return binary.BigEndian.Uint16(b[:2])

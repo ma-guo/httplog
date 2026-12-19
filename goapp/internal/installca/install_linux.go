@@ -21,8 +21,8 @@ func platformInstall(caPath string) Result {
 	return Result{OK: true, Message: "CA 已加入系统信任库。重启目标应用后生效。"}
 }
 
-// trustStatus is not implemented for Linux: the bundle layout differs between
-// distributions, so the UI avoids claiming a definite state.
+// trustStatus 在 Linux 上未实现：各发行版的
+// 证书包布局不同，界面因此不声称确定状态。
 func trustStatus(caPath string) (bool, bool) { return false, false }
 
 func run(name string, args ...string) (string, error) {

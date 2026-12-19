@@ -10,21 +10,21 @@ import (
 	"time"
 )
 
-// Endpoint is one proxy setting of a network service.
+// Endpoint 是某个网络服务的一项代理设置。
 type Endpoint struct {
 	Enabled bool   `json:"enabled"`
 	Server  string `json:"server"`
 	Port    int    `json:"port"`
 }
 
-// ServiceState is the snapshot of one network service.
+// ServiceState 是单个网络服务的快照。
 type ServiceState struct {
 	Web     Endpoint `json:"web"`
 	Secure  Endpoint `json:"secure"`
 	Bypass  []string `json:"bypass,omitempty"`
 	AutoPAC string   `json:"autoPac,omitempty"`
-	// Mode keeps the platform's proxy mode when it has more than on/off,
-	// such as GNOME's "auto" or "manual".
+	// 当平台代理模式不止开/关两档时，Mode 保留原模式，
+	// 例如 GNOME 的 "auto" 或 "manual"。
 	Mode string `json:"mode,omitempty"`
 }
 
@@ -38,8 +38,8 @@ type snapshot struct {
 	Services  map[string]ServiceState `json:"services"`
 }
 
-// Manager snapshots the system proxy, applies this app's proxy, and restores
-// the snapshot on stop, quit or the next launch after a crash.
+// Manager 快照系统代理，应用本应用的代理，并在停止、
+// 退出或崩溃后下次启动时还原快照。
 type Manager struct {
 	mu     sync.Mutex
 	path   string
@@ -55,12 +55,12 @@ type platformManager interface {
 	restore(services map[string]ServiceState) error
 }
 
-// New creates a manager whose crash-recovery marker lives at path.
+// New 创建管理器，崩溃恢复标记保存在 path。
 func New(path string) *Manager {
 	return &Manager{path: path, plat: newPlatform()}
 }
 
-// Enabled reports whether this app currently owns the system proxy.
+// Enabled 报告本应用当前是否接管了系统代理。
 func (m *Manager) Enabled() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -68,7 +68,7 @@ func (m *Manager) Enabled() bool {
 	return m.state.Applied
 }
 
-// RestoreIfNeeded restores a snapshot left behind by an earlier crash.
+// RestoreIfNeeded 还原上次崩溃遗留的快照。
 func (m *Manager) RestoreIfNeeded() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -79,8 +79,8 @@ func (m *Manager) RestoreIfNeeded() error {
 	return m.restoreLocked()
 }
 
-// Enable snapshots the current settings and points every network service at
-// host:port. On macOS this asks for administrator rights once.
+// Enable 快照当前设置，并把所有网络服务指向
+// host:port。在 macOS 上只会请求一次管理员权限。
 func (m *Manager) Enable(host string, port int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -118,8 +118,8 @@ func (m *Manager) Enable(host string, port int) error {
 		Host: host, Port: port,
 		UpdatedAt: time.Now().UnixMilli(), Services: snap,
 	}
-	// Persist before applying: a crash mid-apply still leaves a restorable
-	// snapshot on disk.
+	// 先落盘再应用：应用过程中崩溃，磁盘上仍留有可还原的
+	// 快照。
 	if err := m.saveLocked(); err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (m *Manager) Enable(host string, port int) error {
 	return nil
 }
 
-// Disable restores the snapshot taken by Enable.
+// Disable 还原 Enable 拍摄的快照。
 func (m *Manager) Disable() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

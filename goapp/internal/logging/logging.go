@@ -1,9 +1,9 @@
-// Package logging writes runtime logs to a size-capped local file. Request
-// errors from the proxy kernel and application messages both land here, so a
-// user can inspect what happened even after the window is closed.
+// logging 包把运行日志写入有大小上限的本地文件。代理内核的请求
+// 错误和应用消息都落在同一个文件里，
+// 窗口关闭后用户仍能查看发生了什么。
 //
-// The log is diagnostic only: once it grows past 1 MiB the file is deleted and
-// recreated, so it never accumulates on disk.
+// 日志仅供诊断：超过 1 MiB 后文件会被删除并
+// 重新创建，因此不会在磁盘上堆积。
 package logging
 
 import (
@@ -21,16 +21,16 @@ import (
 
 const defaultMaxBytes = 1 << 20 // 1 MiB
 
-// connPeerFn resolves a client socket ("127.0.0.1:61071") to the CONNECT
-// target and owning process. The proxy kernel logs only the client address on
-// TLS handshake failures, so this is supplied by the mitm layer at startup.
+// connPeerFn 把客户端套接字（"127.0.0.1:61071"）解析为 CONNECT
+// 目标及所属进程。代理内核在 TLS 握手失败时只记录客户端地址，
+// 因此由 mitm 层在启动时提供这个查询。
 type connPeerFn struct{ fn func(string) (string, string) }
 
 var connPeer atomic.Pointer[connPeerFn]
 
-// SetConnTargetResolver installs (or clears) the target lookup used to enrich
-// TLS handshake error lines with the host the client actually wanted and the
-// process that opened the socket.
+// SetConnTargetResolver 安装（或清除）目标查询，用于给
+// TLS 握手错误补充客户端真正想访问的主机
+// 以及打开该套接字的进程。
 func SetConnTargetResolver(fn func(string) (string, string)) {
 	if fn == nil {
 		connPeer.Store(nil)
@@ -47,16 +47,16 @@ func resolveConnPeer(addr string) (string, string) {
 	return holder.fn(addr)
 }
 
-// captureFilter decides whether a CONNECT target is one the user wants to
-// capture. Without it, every app that uses the proxy (VS Code, WeChat, a
-// browser) contributes to the "target app rejects our CA" counter, which made
-// the warning point at EC while the rejections came from unrelated programs.
+// captureFilter 判断某个 CONNECT 目标是否属于用户想捕获的范围。
+// 没有它，所有走代理的应用（VS Code、微信、
+// 浏览器）都会计入“目标应用拒绝本 CA”的计数，
+// 导致告警指向 EC，而拒绝其实来自无关程序。
 type captureFilter struct{ fn func(string) bool }
 
 var captureHost atomic.Pointer[captureFilter]
 
-// SetCaptureHostFilter installs (or clears) the host filter applied before a
-// certificate rejection is counted.
+// SetCaptureHostFilter 安装（或清除）主机过滤，
+// 在统计证书拒绝次数前先应用。
 func SetCaptureHostFilter(fn func(string) bool) {
 	if fn == nil {
 		captureHost.Store(nil)
@@ -73,28 +73,28 @@ func isCaptureTarget(target string) bool {
 	return holder.fn(target)
 }
 
-// tlsRejects counts how many times a client aborted a TLS handshake with an
-// alert such as "unknown certificate". That is the fingerprint of a target app
-// that does not trust the MITM root: the app reports its own network error and
-// the capture list stays empty for that host, which is hard to diagnose from
-// the UI. The counter is surfaced in Status so the UI can say so explicitly.
+// tlsRejects 统计客户端以 "unknown certificate" 之类的告警
+// 中止 TLS 握手的次数。这是目标应用不信任
+// 中间人根证书的典型特征：应用报网络错误，
+// 该主机的记录列表一直为空，仅从界面很难判断
+// 原因。计数会通过 Status 暴露给界面，让界面能明确提示。
 var tlsRejects atomic.Int64
 
-// TLSRejects returns the number of client-side certificate rejections seen
-// since the log was opened.
+// TLSRejects 返回自日志打开以来观察到的
+// 客户端证书拒绝次数。
 func TLSRejects() int64 { return tlsRejects.Load() }
 
-// ResetTLSRejects clears the counter after the CA has been installed, so the UI
-// stops showing rejections that happened before the certificate was trusted.
+// ResetTLSRejects 在安装 CA 后清零计数，
+// 避免界面继续显示证书受信任之前的拒绝。
 func ResetTLSRejects() { tlsRejects.Store(0) }
 
-// rejectHook watches the proxy kernel's TLS handshake logs. go-mitmproxy logs
-// client alerts as "remote error: tls: ..." from Proxy.attacker.httpsTlsDial.
+// rejectHook 监听代理内核的 TLS 握手日志。go-mitmproxy 把
+// 客户端告警记录为 Proxy.attacker.httpsTlsDial 的 "remote error: tls: ..."。
 //
-// Only certificate alerts count. Other alerts (protocol version, no application
-// protocol, unrecognized name) are unrelated to the CA: counting them made the
-// UI claim "the target app does not trust the CA" while HTTPS captures were
-// working, which sent debugging in the wrong direction.
+// 只统计证书相关告警。其他告警（协议版本、无应用协议、
+// 未识别的名称）与 CA 无关：把它们算进去会让
+// HTTPS 明明抓得到时界面却声称“目标应用不信任 CA”，
+// 把排查引向错误方向。
 type rejectHook struct{}
 
 func (rejectHook) Levels() []logrus.Level { return logrus.AllLevels }
@@ -108,13 +108,13 @@ func (rejectHook) Fire(e *logrus.Entry) error {
 	if !isCertAlert(msg) {
 		return nil
 	}
-	// A server-side alert during our own upstream handshake is logged from a
-	// different component; only count alerts raised by the client.
+	// 我们向上游握手时收到的服务端告警来自
+	// 另一个组件；这里只统计客户端发出的告警。
 	if in, _ := e.Data["in"].(string); in != "" && in != "Proxy.attacker.httpsTlsDial" {
 		return nil
 	}
-	// Only count hosts the user is trying to capture. A rejected connection to
-	// an unrelated service says nothing about the CA being trusted for EC.
+	// 只统计用户想捕获的主机。发往
+	// 无关服务的拒绝连接不能说明 EC 是否信任我们的 CA。
 	if addr, _ := e.Data["host"].(string); addr != "" {
 		if target, _ := resolveConnPeer(addr); target != "" && !isCaptureTarget(target) {
 			return nil
@@ -144,7 +144,7 @@ func isCertAlert(msg string) bool {
 	return false
 }
 
-// Writer is a size-capped file writer safe for concurrent use.
+// Writer 是并发安全、带大小上限的文件写入器。
 type Writer struct {
 	mu       sync.Mutex
 	dir      string
@@ -154,8 +154,8 @@ type Writer struct {
 	size     int64
 }
 
-// Setup opens dir/httplog.log and points both the standard logger and the
-// proxy kernel's logrus logger at it, while keeping stderr for development.
+// Setup 打开 dir/httplog.log，并把标准 logger 和
+// 代理内核的 logrus logger 都指向它，同时保留 stderr 供开发使用。
 func Setup(dir string) (*Writer, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("创建日志目录失败: %w", err)
@@ -165,7 +165,7 @@ func Setup(dir string) (*Writer, error) {
 		name:     "httplog.log",
 		maxBytes: defaultMaxBytes,
 	}
-	// Older builds kept rotated copies; they are no longer useful.
+	// 旧版本会保留轮转副本，现在已不再需要。
 	for i := 1; i <= 9; i++ {
 		_ = os.Remove(w.Path() + fmt.Sprintf(".%d", i))
 	}
@@ -183,19 +183,19 @@ func Setup(dir string) (*Writer, error) {
 	return w, nil
 }
 
-// enrichFormatter adds the CONNECT target and owning process to TLS handshake
-// errors from the proxy kernel. Those entries otherwise contain only the
-// client's ephemeral port, which makes "unknown certificate" impossible to
-// attribute to EC or any other app.
+// enrichFormatter 给代理内核的 TLS 握手错误补充 CONNECT
+// 目标和所属进程。那些日志原本只有
+// 客户端的临时端口，导致 "unknown certificate" 无法
+// 归因到 EC 或其他任何应用。
 type enrichFormatter struct{ base logrus.Formatter }
 
-// proxyDisplayAddr is the public entry clients connect to. The proxy kernel is
-// started on a loopback-only port behind a protocol multiplexer, so its own
-// "Proxy start listen at ..." line would otherwise name that internal port.
+// proxyDisplayAddr 是客户端连接的公开入口。代理内核运行在
+// 协议多路复用器后面的回环端口上，所以它自己的
+// "Proxy start listen at ..." 一行原本会显示那个内部端口。
 var proxyDisplayAddr atomic.Value
 
-// SetProxyDisplayAddr rewrites the proxy kernel's startup line to show the
-// address users actually configured.
+// SetProxyDisplayAddr 改写代理内核的启动日志，
+// 显示用户实际配置的地址。
 func SetProxyDisplayAddr(addr string) {
 	proxyDisplayAddr.Store(addr)
 }
@@ -211,10 +211,10 @@ func (f *enrichFormatter) Format(e *logrus.Entry) ([]byte, error) {
 	if in, _ := e.Data["in"].(string); in == "Proxy.attacker.httpsTlsDial" {
 		msg := e.Message
 		if note := tlsAbortNote(msg); note != "" {
-			// A browser opens several speculative connections per host and
-			// drops the unused ones. Those show up as read resets on the
-			// handshake and look like certificate failures, which sends
-			// debugging in the wrong direction.
+			// 浏览器会为每个主机开多条预连接并
+			// 丢弃未使用的连接。这些在握手阶段表现为读重置，
+			// 看起来像证书失败，会把排查
+			// 引向错误方向。
 			msg += note
 		}
 		addr, _ := e.Data["host"].(string)
@@ -234,10 +234,10 @@ func (f *enrichFormatter) Format(e *logrus.Entry) ([]byte, error) {
 	return f.base.Format(e)
 }
 
-// tlsAbortNote explains a connection-level handshake abort. Certificate
-// rejections arrive as "remote error: tls: ..." alerts and are deliberately
-// left alone; these are the silent resets a client sends for a socket it no
-// longer needs.
+// tlsAbortNote 解释连接级别的握手中止。证书拒绝会以
+// "remote error: tls: ..." 告警出现，这里刻意不处理；
+// 这里处理的是客户端对不再需要的套接字
+// 静默发出的重置。
 func tlsAbortNote(msg string) string {
 	lower := strings.ToLower(msg)
 	if strings.Contains(lower, "remote error: tls:") {
@@ -263,10 +263,10 @@ func tlsAbortNote(msg string) string {
 	return "（客户端提前关闭连接，通常是浏览器预连接或切换页面，不是证书问题）"
 }
 
-// teeWriter mirrors log lines to the console without letting a console failure
-// drop the file write. io.MultiWriter stops at the first writer that errors, and
-// a Windows GUI process usually has an invalid stderr handle: that made every
-// log line vanish while the file itself existed and stayed empty.
+// teeWriter 把日志同时输出到控制台，但不会因为控制台失败
+// 而丢掉文件写入。io.MultiWriter 遇到第一个出错的 writer 就停止，
+// 而 Windows GUI 进程的 stderr 句柄通常无效：这会让每一行
+// 日志都消失，文件存在却始终为空。
 type teeWriter struct {
 	file    io.Writer
 	console io.Writer
@@ -280,10 +280,10 @@ func (t teeWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Path returns the current log file path.
+// Path 返回当前日志文件路径。
 func (w *Writer) Path() string { return filepath.Join(w.dir, w.name) }
 
-// Close flushes and closes the file.
+// Close 刷新并关闭文件。
 func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -308,7 +308,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 			return 0, err
 		}
 	}
-	// Never let a single huge stack trace push the file past the cap.
+	// 避免单个巨大的堆栈把文件撑过上限。
 	origLen := len(p)
 	if int64(len(p)) > w.maxBytes {
 		p = p[:w.maxBytes]
@@ -331,7 +331,7 @@ func (w *Writer) open() error {
 		_ = f.Close()
 		return err
 	}
-	// A previous run may have left the file over the cap.
+	// 上一次运行可能留下了超过上限的文件。
 	if info.Size() > w.maxBytes {
 		_ = f.Close()
 		_ = os.Remove(w.Path())
@@ -349,7 +349,7 @@ func (w *Writer) open() error {
 	return nil
 }
 
-// reset deletes the current file and starts a fresh one.
+// reset 删除当前文件并重新开始。
 func (w *Writer) reset() error {
 	if w.file != nil {
 		_ = w.file.Close()

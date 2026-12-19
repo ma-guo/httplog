@@ -34,7 +34,7 @@ func TestSenderPostsPayloadAndAuth(t *testing.T) {
 			t.Errorf("解析 payload 失败: %v", err)
 		}
 		ch <- received{auth: r.Header.Get("Authorization"), payload: p}
-		// The sender must not care about the response structure.
+		// 发送器不应关心响应结构。
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte("not json"))
 	}))
@@ -80,7 +80,7 @@ func TestSenderPostsPayloadAndAuth(t *testing.T) {
 		t.Fatal("5 秒内没有收到推送")
 	}
 
-	// A rejected hook response is ignored: the flow counted as sent.
+	// 被拒绝的钩子响应会被忽略：该记录仍算已发送。
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if s.Status().Sent == 1 {
