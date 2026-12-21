@@ -114,6 +114,27 @@ func TestTeeWriterKeepsFileWhenConsoleFails(t *testing.T) {
 	}
 }
 
+func TestConsoleWriterSkipsNonTerminal(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if got := consoleWriter(w); got != nil {
+		t.Fatalf("管道 stderr 不应作为控制台输出: %T", got)
+	}
+
+	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if got := consoleWriter(f); got != nil {
+		t.Fatalf("普通文件 stderr 不应作为控制台输出: %T", got)
+	}
+}
+
 func TestRejectHookCountsOnlyCertificateAlerts(t *testing.T) {
 	tlsRejects.Store(0)
 	defer tlsRejects.Store(0)

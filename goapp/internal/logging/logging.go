@@ -173,7 +173,7 @@ func Setup(dir string) (*Writer, error) {
 		return nil, err
 	}
 
-	out := teeWriter{file: w, console: os.Stderr}
+	out := teeWriter{file: w, console: consoleWriter(os.Stderr)}
 	log.SetOutput(out)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	logrus.SetOutput(out)
@@ -263,7 +263,19 @@ func tlsAbortNote(msg string) string {
 	return "（客户端提前关闭连接，通常是浏览器预连接或切换页面，不是证书问题）"
 }
 
-// teeWriter 把日志同时输出到控制台，但不会因为控制台失败
+// consoleWriter 只在 stderr 是交互终端时返回它。若 stderr 被重定向到
+// 没有读取方的管道或普通文件，同步写控制台可能在管道缓冲写满后
+// 永久阻塞；而 log.Printf 会在持有 logger 锁时等待它，导致整个
+// 代理的日志与请求处理一起卡死。这种情况下只保留文件日志。
+func consoleWriter(f *os.File) io.Writer {
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return nil
+	}
+	return f
+}
+
+// teeWriter 先写文件，再尽力写控制台，不会因为控制台失败
 // 而丢掉文件写入。io.MultiWriter 遇到第一个出错的 writer 就停止，
 // 而 Windows GUI 进程的 stderr 句柄通常无效：这会让每一行
 // 日志都消失，文件存在却始终为空。
