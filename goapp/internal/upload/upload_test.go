@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -123,6 +124,178 @@ func TestReportNowUploadsAndDeletes(t *testing.T) {
 	status := up.Status()
 	if !status.LastOK || status.LastAt == 0 {
 		t.Fatalf("状态未更新: %+v", status)
+	}
+}
+
+func methodRecord(method, path string, i int) model.Record {
+	return model.Record{
+		Method: method,
+		URL:    fmt.Sprintf("http://example.com%s", path),
+		Host:   "example.com",
+		Path:   path,
+		Ts:     time.Now().UnixMilli(),
+	}
+}
+
+func writeArchiveFile(t *testing.T, dir, name string, recs ...model.Record) string {
+	t.Helper()
+	var body strings.Builder
+	for _, rec := range recs {
+		data, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Write(data)
+		body.WriteByte('\n')
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReportOnlyUploadsSelectedMethods(t *testing.T) {
+	c, srv := newCollector(t, http.StatusOK)
+	dir := t.TempDir()
+	st := store.New(dir, 100, nil)
+	defer st.Close()
+	writeArchiveFile(t, dir, "ec-2026-01-01.jsonl",
+		methodRecord("GET", "/a", 1),
+		methodRecord("OPTIONS", "/b", 2),
+		methodRecord("POST", "/c", 3),
+		methodRecord("OPTIONS", "/d", 4),
+		methodRecord("WS", "/ws", 5),
+	)
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{
+		Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10,
+		Methods: []string{"GET", "POST"},
+	}
+	up := newReporter(t, st, &cfg)
+
+	res := up.ReportNow()
+	if !res.OK || res.Files != 1 {
+		t.Fatalf("上报结果 = %+v", res)
+	}
+	if len(c.files) != 1 {
+		t.Fatalf("应上传 1 个文件，实际 %d", len(c.files))
+	}
+	for _, body := range c.files {
+		if !strings.Contains(body, `"method":"GET"`) || !strings.Contains(body, `"method":"POST"`) {
+			t.Fatalf("上传内容缺少选中的方法: %q", body)
+		}
+		for _, excluded := range []string{"OPTIONS", `"method":"WS"`} {
+			if strings.Contains(body, excluded) {
+				t.Fatalf("上传内容包含未选中的方法 %s: %q", excluded, body)
+			}
+		}
+		if strings.Count(strings.TrimSpace(body), "\n") != 1 {
+			t.Fatalf("应只上传 2 行记录: %q", body)
+		}
+	}
+	if n, _ := st.ArchiveStats(); n != 0 {
+		t.Fatalf("上报成功后应删除本地归档，剩余 %d 个文件", n)
+	}
+}
+
+func TestReportFiltersByIncludePaths(t *testing.T) {
+	c, srv := newCollector(t, http.StatusOK)
+	dir := t.TempDir()
+	st := store.New(dir, 100, nil)
+	defer st.Close()
+	writeArchiveFile(t, dir, "ec-2026-01-01.jsonl",
+		methodRecord("GET", "/x/B", 1),
+		methodRecord("GET", "/x/ABC", 2),
+		methodRecord("POST", "/x/ABC/detail", 3),
+		methodRecord("POST", "/other", 4),
+		methodRecord("OPTIONS", "/x/ABC", 5),
+	)
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{
+		Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10,
+		Methods:      []string{"GET", "POST"},
+		IncludePaths: []string{"/ABC", "/B"},
+	}
+	up := newReporter(t, st, &cfg)
+
+	res := up.ReportNow()
+	if !res.OK || res.Files != 1 {
+		t.Fatalf("上报结果 = %+v", res)
+	}
+	for _, body := range c.files {
+		if !strings.Contains(body, "/x/B") || !strings.Contains(body, "/x/ABC") || !strings.Contains(body, "/x/ABC/detail") {
+			t.Fatalf("包含匹配应保留被包含路径的记录: %q", body)
+		}
+		if strings.Contains(body, "/other") || strings.Contains(body, "OPTIONS") {
+			t.Fatalf("不应上报未命中路径或未选中方法的记录: %q", body)
+		}
+	}
+	// 单行路径只包含 /ABC 或 /B，同时满足方法与路径才保留 3 条。
+	for _, body := range c.files {
+		if strings.Count(strings.TrimSpace(body), "\n") != 2 {
+			t.Fatalf("应保留 3 条记录: %q", body)
+		}
+	}
+}
+
+func TestReportSkipsArchiveWithNoSelectedMethods(t *testing.T) {
+	c, srv := newCollector(t, http.StatusOK)
+	dir := t.TempDir()
+	st := store.New(dir, 100, nil)
+	defer st.Close()
+	writeArchiveFile(t, dir, "ec-2026-01-01.jsonl",
+		methodRecord("OPTIONS", "/a", 1),
+		methodRecord("OPTIONS", "/b", 2),
+	)
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{
+		Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10,
+		Methods: []string{"GET", "POST"},
+	}
+	up := newReporter(t, st, &cfg)
+
+	res := up.ReportNow()
+	if !res.OK || res.Files != 0 || res.Bytes != 0 {
+		t.Fatalf("全部被过滤时不应发送数据: %+v", res)
+	}
+	if c.calls != 0 {
+		t.Fatalf("全部被过滤时不应发起 HTTP 请求，实际 %d 次", c.calls)
+	}
+	if !strings.Contains(res.Message, "没有符合所选") {
+		t.Fatalf("应提示没有符合方法的日志: %q", res.Message)
+	}
+	if n, _ := st.ArchiveStats(); n != 0 {
+		t.Fatalf("仅含未选中方法的归档应被清理，剩余 %d 个文件", n)
+	}
+}
+
+func TestReportRejectsEmptyMethodSelection(t *testing.T) {
+	c, srv := newCollector(t, http.StatusOK)
+	dir := t.TempDir()
+	st := store.New(dir, 100, nil)
+	defer st.Close()
+	writeArchiveFile(t, dir, "ec-2026-01-01.jsonl", methodRecord("GET", "/a", 1))
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{
+		Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10,
+		Methods: []string{},
+	}
+	up := newReporter(t, st, &cfg)
+
+	res := up.ReportNow()
+	if res.OK || !strings.Contains(res.Message, "请求方法") {
+		t.Fatalf("未选择方法时应拒绝上报: %+v", res)
+	}
+	if c.calls != 0 {
+		t.Fatalf("未选择方法时不应发起 HTTP 请求，实际 %d 次", c.calls)
+	}
+	if n, _ := st.ArchiveStats(); n != 1 {
+		t.Fatalf("未选择方法时应保留本地日志，剩余 %d 个文件", n)
 	}
 }
 

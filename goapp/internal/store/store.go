@@ -441,6 +441,13 @@ func (s *Store) List(q model.FlowQuery) model.ListResult {
 
 	needle := strings.ToLower(strings.TrimSpace(q.Q))
 	host := strings.ToLower(strings.TrimSpace(q.Host))
+	methods := make(map[string]bool, len(q.Methods))
+	for _, m := range q.Methods {
+		if m = strings.ToUpper(strings.TrimSpace(m)); m != "" {
+			methods[m] = true
+		}
+	}
+	legacyMethod := strings.ToUpper(strings.TrimSpace(q.Method))
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 500
@@ -467,7 +474,7 @@ func (s *Store) List(q model.FlowQuery) model.ListResult {
 		if q.BeforeID > 0 && r.ID >= q.BeforeID {
 			continue
 		}
-		if q.Method != "" && !strings.EqualFold(r.Method, q.Method) {
+		if !methodMatch(r.Method, q.Other, methods, legacyMethod) {
 			continue
 		}
 		if host != "" && !strings.Contains(strings.ToLower(r.Host), host) {
@@ -490,6 +497,22 @@ func (s *Store) List(q model.FlowQuery) model.ListResult {
 		items = []model.Summary{}
 	}
 	return model.ListResult{Total: total, Items: items}
+}
+
+// methodMatch 统一方法筛选：Other 优先（不在 KnownMethods 中的
+// 方法），其次是多选方法集合，最后是旧接口的单选方法。
+func methodMatch(method string, other bool, methods map[string]bool, legacy string) bool {
+	m := strings.ToUpper(strings.TrimSpace(method))
+	if other {
+		return !model.IsKnownMethod(m)
+	}
+	if len(methods) > 0 {
+		return methods[m]
+	}
+	if legacy != "" {
+		return m == legacy
+	}
+	return true
 }
 
 func statusMatch(filter string, r model.Record) bool {

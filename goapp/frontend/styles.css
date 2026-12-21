@@ -196,6 +196,24 @@ textarea { font-family: var(--mono); font-size: 12px; }
 }
 .menu-item:hover { background: var(--bg-3); }
 .menu-sep { height: 1px; margin: 5px 4px; background: var(--line); }
+
+/* 方法筛选（范围单选，方法多选） */
+.method-filter-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: 240px; cursor: pointer; color: var(--fg);
+}
+.method-filter-btn > span:first-child {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.method-filter-btn .caret { color: var(--fg-faint); font-size: 10px; flex: 0 0 auto; }
+.method-filter-btn.active { border-color: var(--accent); color: var(--accent); }
+.method-filter-btn.active .caret { color: var(--accent); }
+.method-menu { left: 0; right: auto; width: 248px; padding: 10px; }
+.method-menu-title { margin: 0 0 6px; font-size: 11px; color: var(--fg-faint); }
+.method-menu .chips + .method-menu-title { margin-top: 4px; }
+.method-menu .chip { color: var(--fg-dim); }
+.method-menu .chip.on { color: #fff; }
+.method-menu .menu-sep { margin: 9px 0; }
 .stats {
   color: var(--fg-faint); font-size: 12px; font-family: var(--mono);
   margin-right: 4px; flex: 0 0 auto; white-space: nowrap;

@@ -27,6 +27,34 @@ func sample(id int64, uuid, method, url string, status int) model.Record {
 	}
 }
 
+func TestListMethodFilters(t *testing.T) {
+	s := New(t.TempDir(), 20, nil)
+	defer s.Close()
+	for _, m := range []string{"GET", "POST", "PUT", "OPTIONS", "WS", "PROPFIND", "CUSTOM"} {
+		s.Add(sample(0, "", m, "https://api.example.com/"+m, 200))
+	}
+
+	if got := s.List(model.FlowQuery{Methods: []string{"get", " POST "}}); got.Total != 2 {
+		t.Fatalf("多选方法过滤应命中 GET/POST，实际 %d", got.Total)
+	}
+	if got := s.List(model.FlowQuery{Methods: []string{"WS"}}); got.Total != 1 {
+		t.Fatalf("多选方法过滤应命中 WS，实际 %d", got.Total)
+	}
+	// “其他”只包含已知方法之外的请求方法。
+	other := s.List(model.FlowQuery{Other: true})
+	if other.Total != 2 || other.Items[0].Method != "CUSTOM" || other.Items[1].Method != "PROPFIND" {
+		t.Fatalf("其他方法过滤 = %+v", other)
+	}
+	// “其他”优先于多选方法。
+	if got := s.List(model.FlowQuery{Other: true, Methods: []string{"GET"}}); got.Total != 2 {
+		t.Fatalf("其他与多选方法并存时应按其他过滤，实际 %d", got.Total)
+	}
+	// 旧的单选方法过滤继续可用。
+	if got := s.List(model.FlowQuery{Method: "options"}); got.Total != 1 {
+		t.Fatalf("旧单选方法过滤 = %d", got.Total)
+	}
+}
+
 func TestAddListGetStats(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir, 10, nil)

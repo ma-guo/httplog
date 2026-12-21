@@ -57,6 +57,53 @@ func TestUploadTimeoutDefault(t *testing.T) {
 	}
 }
 
+func TestUploadMethodsDefaultsAndNormalization(t *testing.T) {
+	def := Default().Upload.Methods
+	for _, want := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS"} {
+		found := false
+		for _, m := range def {
+			if m == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("默认上报方法缺少 %s: %v", want, def)
+		}
+	}
+
+	// 明确保存空列表表示不上报任何方法，归一化不能把它改回默认。
+	empty, err := Merge(Default(), map[string]any{"upload": map[string]any{"methods": []any{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Upload.Methods == nil || len(empty.Upload.Methods) != 0 {
+		t.Fatalf("显式空方法列表应保留为空，实际 %#v", empty.Upload.Methods)
+	}
+
+	// 去空白、转大写、去重。
+	normalized, err := Merge(Default(), map[string]any{"upload": map[string]any{
+		"methods": []any{" get ", "POST", "get", "", "WS"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(normalized.Upload.Methods, ",")
+	if got != "GET,POST,WS" {
+		t.Fatalf("归一化后的方法 = %q，期望 GET,POST,WS", got)
+	}
+
+	pathsCfg, err := Merge(Default(), map[string]any{"upload": map[string]any{
+		"includePaths": []any{" /api/foo ", "/visit", "", "/api/foo"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(pathsCfg.Upload.IncludePaths, ","); got != "/api/foo,/visit" {
+		t.Fatalf("归一化后的包含路径 = %q，期望 /api/foo,/visit", got)
+	}
+}
+
 func TestSaveLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := Default()

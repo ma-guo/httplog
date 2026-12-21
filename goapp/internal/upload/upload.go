@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,6 +129,9 @@ func (s *Server) maybeReport() {
 	if !cfg.Enabled || strings.TrimSpace(cfg.URL) == "" {
 		return
 	}
+	if cfg.Methods != nil && len(cfg.Methods) == 0 {
+		return
+	}
 	if s.opts.Stats == nil || s.opts.Snapshot == nil {
 		return
 	}
@@ -167,8 +171,10 @@ func (s *Server) report(cfg config.Upload) model.UploadResult {
 
 	var sentFiles int
 	var sentBytes int64
+	var skippedFiles int
 	for _, batch := range makeBatches(files) {
-		if err := s.post(batch.files, cfg); err != nil {
+		res, err := s.post(batch.files, cfg)
+		if err != nil {
 			if sentFiles == 0 {
 				return s.finish(model.UploadResult{OK: false, Files: len(files), Bytes: bytes, Message: err.Error()},
 					model.UploadStatus{LastFiles: len(files), LastBytes: bytes})
@@ -188,11 +194,16 @@ func (s *Server) report(cfg config.Upload) model.UploadResult {
 				Message: fmt.Sprintf("已上报 %d 个文件，但删除本地日志失败: %v", sentFiles, err),
 			}, model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
 		}
-		sentFiles += len(batch.files)
-		sentBytes += batch.bytes
+		sentFiles += res.files
+		sentBytes += res.bytes
+		skippedFiles += res.skipped
 	}
 
-	return s.finish(model.UploadResult{OK: true, Files: sentFiles, Bytes: sentBytes},
+	msg := ""
+	if sentFiles == 0 {
+		msg = fmt.Sprintf("没有符合所选请求方法的日志，已清理 %d 个本地归档", skippedFiles)
+	}
+	return s.finish(model.UploadResult{OK: true, Files: sentFiles, Bytes: sentBytes, Message: msg},
 		model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
 }
 
@@ -246,32 +257,58 @@ func (s *Server) ReportNow() model.UploadResult {
 	if strings.TrimSpace(cfg.URL) == "" {
 		return model.UploadResult{OK: false, Message: "请先填写上报地址"}
 	}
+	if cfg.Methods != nil && len(cfg.Methods) == 0 {
+		return model.UploadResult{OK: false, Message: "未选择任何要上报的请求方法"}
+	}
 	return s.report(cfg)
 }
 
-func (s *Server) post(files []string, cfg config.Upload) error {
+// postResult 描述一次 POST 实际发送的内容；skipped 是过滤后
+// 没有任何符合方法记录、因而不上传的归档数。
+type postResult struct {
+	files   int
+	bytes   int64
+	skipped int
+}
+
+func (s *Server) post(files []string, cfg config.Upload) (postResult, error) {
+	allowed := uploadMethodSet(cfg.Methods)
+	includePaths := uploadPathPatterns(cfg.IncludePaths)
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
+	var res postResult
 	for _, name := range files {
 		data, err := os.ReadFile(name)
 		if err != nil {
-			return fmt.Errorf("读取 %s 失败: %w", filepath.Base(name), err)
+			return res, fmt.Errorf("读取 %s 失败: %w", filepath.Base(name), err)
+		}
+		if allowed != nil || len(includePaths) > 0 {
+			data = filterArchiveLines(data, allowed, includePaths)
+		}
+		if len(data) == 0 {
+			res.skipped++
+			continue
 		}
 		part, err := mw.CreateFormFile("files", filepath.Base(name))
 		if err != nil {
-			return err
+			return res, err
 		}
 		if _, err := part.Write(data); err != nil {
-			return err
+			return res, err
 		}
+		res.files++
+		res.bytes += int64(len(data))
+	}
+	if res.files == 0 {
+		return res, nil
 	}
 	if err := mw.Close(); err != nil {
-		return err
+		return res, err
 	}
 
 	req, err := http.NewRequest(http.MethodPost, cfg.URL, &buf)
 	if err != nil {
-		return fmt.Errorf("上报地址无效: %w", err)
+		return res, fmt.Errorf("上报地址无效: %w", err)
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("User-Agent", userAgent)
@@ -286,16 +323,104 @@ func (s *Server) post(files []string, cfg config.Upload) error {
 	resp, err := s.client.Do(req.WithContext(ctx))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return fmt.Errorf("上报请求超时（%d 秒）: %w", int(timeout/time.Second), err)
+			return res, fmt.Errorf("上报请求超时（%d 秒）: %w", int(timeout/time.Second), err)
 		}
-		return fmt.Errorf("上报请求失败: %w", err)
+		return res, fmt.Errorf("上报请求失败: %w", err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if ok, reason := successResponse(resp.StatusCode, body); !ok {
-		return fmt.Errorf("上报未被确认（本地日志已保留）: %s", reason)
+		return res, fmt.Errorf("上报未被确认（本地日志已保留）: %s", reason)
 	}
-	return nil
+	return res, nil
+}
+
+// uploadMethodSet 把配置的方法列表转成大写集合。nil 表示旧配置
+// 未设置 methods 字段，按“不过滤”处理；显式空列表返回空集合。
+func uploadMethodSet(methods []string) map[string]bool {
+	if methods == nil {
+		return nil
+	}
+	set := make(map[string]bool, len(methods))
+	for _, m := range methods {
+		m = strings.ToUpper(strings.TrimSpace(m))
+		if m != "" {
+			set[m] = true
+		}
+	}
+	return set
+}
+
+// uploadPathPatterns 清理“包含路径”列表：去掉空白与空行。
+func uploadPathPatterns(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// filterArchiveLines 只保留 method 在 allowed 中（allowed 为 nil
+// 表示不限制方法）且路径包含 includePaths 任一项（为空表示不限制
+// 路径）的 JSONL 行；无法解析或未命中的行会被丢弃，确保它们不
+// 离开本机。
+func filterArchiveLines(data []byte, allowed map[string]bool, includePaths []string) []byte {
+	out := make([]byte, 0, len(data))
+	for len(data) > 0 {
+		line := data
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			line, data = data[:i], data[i+1:]
+		} else {
+			data = nil
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var meta struct {
+			Method string `json:"method"`
+			Path   string `json:"path"`
+			URL    string `json:"url"`
+		}
+		if err := json.Unmarshal(line, &meta); err != nil {
+			continue
+		}
+		if allowed != nil && !allowed[strings.ToUpper(strings.TrimSpace(meta.Method))] {
+			continue
+		}
+		if len(includePaths) > 0 && !pathContainsAny(meta.Path, meta.URL, includePaths) {
+			continue
+		}
+		out = append(out, line...)
+		out = append(out, '\n')
+	}
+	return out
+}
+
+// pathContainsAny 判断记录路径是否包含任一配置路径。记录缺少
+// path 字段时退回到从 URL 解析路径；包含匹配不区分前缀位置，
+// 配置 B 时 ABC 也匹配。
+func pathContainsAny(recordPath, rawURL string, patterns []string) bool {
+	target := strings.TrimSpace(recordPath)
+	if target == "" {
+		if u, err := url.Parse(rawURL); err == nil && u.Path != "" {
+			target = u.EscapedPath()
+			if u.RawQuery != "" {
+				target += "?" + u.RawQuery
+			}
+		} else {
+			target = rawURL
+		}
+	}
+	for _, p := range patterns {
+		if p != "" && strings.Contains(target, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // uploadBatch 是一次 POST：要么是超过

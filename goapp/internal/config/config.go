@@ -31,9 +31,22 @@ type Upload struct {
 	Token           string `json:"token"`
 	IntervalMinutes int    `json:"intervalMinutes"`
 	SizeMB          int    `json:"sizeMB"`
+	// Methods 只上报这些请求方法对应的日志；空列表表示
+	// 不上报任何日志。nil（旧配置未包含该字段）视为全部方法。
+	Methods []string `json:"methods"`
+	// IncludePaths 只上报路径包含其中任一子串的日志，一行一个。
+	// 留空表示不限制路径；包含匹配，例如配置 "/api" 时，
+	// "/api/foo" 或 "/v2/api/bar" 都会匹配。
+	IncludePaths []string `json:"includePaths"`
 	// TimeoutSeconds 限制单次上报往返的总时长，包括上传
 	// 响应体和等待收集端响应。0 表示使用默认值。
 	TimeoutSeconds int `json:"timeoutSeconds"`
+}
+
+// DefaultUploadMethods 是日志上报默认选中的方法列表，涵盖
+// 代理会记录的普通 HTTP 方法与 WebSocket 记录（WS）。
+func DefaultUploadMethods() []string {
+	return []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS"}
 }
 
 // Webhook 把每条记录以
@@ -243,6 +256,7 @@ func Default() Config {
 		Upload: Upload{
 			IntervalMinutes: 5,
 			SizeMB:          10,
+			Methods:         DefaultUploadMethods(),
 			TimeoutSeconds:  300,
 		},
 	}
@@ -427,6 +441,34 @@ func normalize(c *Config) {
 	if c.Upload.TimeoutSeconds <= 0 {
 		c.Upload.TimeoutSeconds = 300
 	}
+	if c.Upload.Methods == nil {
+		c.Upload.Methods = DefaultUploadMethods()
+	} else {
+		// 保留显式空列表（表示不上报任何方法），只做
+		// 去空白、大写与去重。
+		methods := make([]string, 0, len(c.Upload.Methods))
+		seen := make(map[string]bool, len(c.Upload.Methods))
+		for _, m := range c.Upload.Methods {
+			m = strings.ToUpper(strings.TrimSpace(m))
+			if m == "" || seen[m] {
+				continue
+			}
+			seen[m] = true
+			methods = append(methods, m)
+		}
+		c.Upload.Methods = methods
+	}
+	paths := make([]string, 0, len(c.Upload.IncludePaths))
+	seenPaths := make(map[string]bool, len(c.Upload.IncludePaths))
+	for _, p := range c.Upload.IncludePaths {
+		p = strings.TrimSpace(p)
+		if p == "" || seenPaths[p] {
+			continue
+		}
+		seenPaths[p] = true
+		paths = append(paths, p)
+	}
+	c.Upload.IncludePaths = paths
 	c.Upload.URL = strings.TrimSpace(c.Upload.URL)
 	c.Upload.Token = strings.TrimSpace(c.Upload.Token)
 	c.Webhook.URL = strings.TrimSpace(c.Webhook.URL)

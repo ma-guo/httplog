@@ -130,15 +130,35 @@ func (r Record) Summary() Summary {
 	}
 }
 
+// KnownMethods 是列表方法筛选里单独列出的方法；不在其中的方法
+// 归入“其他”。
+var KnownMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS"}
+
+var knownMethodSet = func() map[string]bool {
+	m := make(map[string]bool, len(KnownMethods))
+	for _, method := range KnownMethods {
+		m[method] = true
+	}
+	return m
+}()
+
+// IsKnownMethod 报告 method 是否属于 KnownMethods（忽略大小写与空白）。
+func IsKnownMethod(method string) bool {
+	return knownMethodSet[strings.ToUpper(strings.TrimSpace(method))]
+}
+
 // FlowQuery 过滤列表视图。
 type FlowQuery struct {
-	Q        string `json:"q"`
-	Method   string `json:"method"`
-	Host     string `json:"host"`
-	Status   string `json:"status"`
-	Limit    int    `json:"limit"`
-	Offset   int    `json:"offset"`
-	BeforeID int64  `json:"beforeId,omitempty"`
+	Q string `json:"q"`
+	// Method 是旧的单选方法过滤，保留兼容；Methods 非空时忽略它。
+	Method   string   `json:"method"`
+	Methods  []string `json:"methods"`
+	Other    bool     `json:"other"`
+	Host     string   `json:"host"`
+	Status   string   `json:"status"`
+	Limit    int      `json:"limit"`
+	Offset   int      `json:"offset"`
+	BeforeID int64    `json:"beforeId,omitempty"`
 }
 
 // ListResult 是列表调用的返回值。

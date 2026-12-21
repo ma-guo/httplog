@@ -1,6 +1,7 @@
 'use strict';
 
 const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+const KNOWN_METHODS = ALL_METHODS.concat(['WS']);
 const PAGE_SIZE = 200;
 
 const state = {
@@ -9,7 +10,7 @@ const state = {
   flows: [],
   selectedId: null,
   detail: null,
-  filter: { q: '', method: '', status: '' },
+  filter: { q: '', methods: [], other: false, status: '' },
   page: 0,
   listTotal: 0,
   status: null,
@@ -126,6 +127,11 @@ function escapeHtml(s) {
 
 function splitLines(v) {
   return String(v || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+}
+
+// 路径可能包含逗号，按用户约定一行一个路径。
+function splitPathLines(v) {
+  return String(v || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 }
 
 /* ---------------- 启动 ---------------- */
@@ -264,6 +270,18 @@ function fillForm(config) {
   $('uploadIntervalInput').value = up.intervalMinutes || 5;
   $('uploadSizeInput').value = up.sizeMB || 10;
   $('uploadTimeoutInput').value = up.timeoutSeconds || 300;
+  $('uploadIncludePathsInput').value = (up.includePaths || []).join('\n');
+
+  const uploadMethods = Array.isArray(up.methods) ? up.methods : KNOWN_METHODS;
+  const uploadChips = $('uploadMethodChips');
+  uploadChips.innerHTML = '';
+  for (const m of KNOWN_METHODS) {
+    const chip = document.createElement('span');
+    chip.className = 'chip' + (uploadMethods.includes(m) ? ' on' : '');
+    chip.textContent = m;
+    chip.onclick = () => chip.classList.toggle('on');
+    uploadChips.appendChild(chip);
+  }
 
   const hook = config.webhook || {};
   $('webhookEnabledInput').checked = !!hook.enabled;
@@ -278,16 +296,6 @@ function fillForm(config) {
     chip.textContent = m;
     chip.onclick = () => chip.classList.toggle('on');
     chips.appendChild(chip);
-  }
-
-  const select = $('methodFilter');
-  if (select.options.length <= 1) {
-    for (const m of ALL_METHODS.concat(['WS'])) {
-      const opt = document.createElement('option');
-      opt.value = m;
-      opt.textContent = m;
-      select.appendChild(opt);
-    }
   }
 }
 
@@ -337,6 +345,8 @@ function readUpload() {
     token: $('uploadTokenInput').value.trim(),
     intervalMinutes: Math.max(1, Number($('uploadIntervalInput').value) || 5),
     sizeMB: Math.max(1, Number($('uploadSizeInput').value) || 10),
+    methods: [...document.querySelectorAll('#uploadMethodChips .chip.on')].map((c) => c.textContent),
+    includePaths: splitPathLines($('uploadIncludePathsInput').value),
     timeoutSeconds: Math.max(1, Number($('uploadTimeoutInput').value) || 300),
   };
 }
@@ -345,6 +355,10 @@ async function saveUpload() {
   const upload = readUpload();
   if (upload.enabled && !upload.url) {
     toast('启用上报前需要填写上报地址。', 'err');
+    return;
+  }
+  if (upload.enabled && upload.methods.length === 0) {
+    toast('启用上报前至少选择一种请求方法。', 'err');
     return;
   }
   await saveConfig({ upload }, '上报设置已保存。');
@@ -513,7 +527,7 @@ function renderStatus(s) {
 /* ---------------- 列表 ---------------- */
 
 function isFiltering() {
-  return !!(state.filter.q || state.filter.method || state.filter.status);
+  return !!(state.filter.q || state.filter.methods.length || state.filter.other || state.filter.status);
 }
 
 async function loadFlows() {
@@ -740,6 +754,83 @@ async function copy(text, label) {
   toast(ok ? `${label}已复制到剪贴板` : '复制失败，请手动选择。', ok ? 'ok' : 'err');
 }
 
+/* ---------------- 首页方法过滤 ---------------- */
+
+function renderMethodFilter() {
+  const f = state.filter;
+  const selected = new Set(f.methods);
+  const mode = f.other ? 'other' : (selected.size === 0 ? 'all' : '');
+  $('methodModeChips').querySelectorAll('.chip').forEach((btn) => {
+    const on = btn.dataset.mode === mode;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  $('methodFilterChips').querySelectorAll('.chip').forEach((btn) => {
+    const on = selected.has(btn.dataset.method);
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  let label = '所有方法';
+  if (f.other) label = '其他';
+  else if (selected.size) label = KNOWN_METHODS.filter((m) => selected.has(m)).join(' / ');
+  $('methodFilterLabel').textContent = label;
+  $('methodFilterBtn').title = label;
+  $('methodFilterBtn').classList.toggle('active', !!(selected.size || f.other));
+}
+
+function closeMethodMenu() {
+  $('methodFilterMenu').hidden = true;
+  $('methodFilterBtn').setAttribute('aria-expanded', 'false');
+}
+
+function applyMethodFilter() {
+  state.page = 0;
+  renderMethodFilter();
+  loadFlows();
+}
+
+function setMethodMode(mode) {
+  state.filter.methods = [];
+  state.filter.other = mode === 'other';
+  applyMethodFilter();
+}
+
+function toggleMethodFilter(method) {
+  const methods = state.filter.methods;
+  const idx = methods.indexOf(method);
+  if (idx >= 0) methods.splice(idx, 1);
+  else methods.push(method);
+  // 具体方法多选与“其他”互斥；全部取消后回到“所有方法”。
+  state.filter.other = false;
+  applyMethodFilter();
+}
+
+function initMethodFilter() {
+  const chips = $('methodFilterChips');
+  chips.innerHTML = '';
+  for (const m of KNOWN_METHODS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip';
+    btn.dataset.method = m;
+    btn.textContent = m;
+    btn.onclick = () => toggleMethodFilter(m);
+    chips.appendChild(btn);
+  }
+  $('methodModeChips').querySelectorAll('.chip').forEach((btn) => {
+    btn.onclick = () => setMethodMode(btn.dataset.mode);
+  });
+  $('methodFilterBtn').onclick = (e) => {
+    e.stopPropagation();
+    const menu = $('methodFilterMenu');
+    const open = menu.hidden;
+    closeExportMenu();
+    menu.hidden = !open;
+    $('methodFilterBtn').setAttribute('aria-expanded', String(open));
+  };
+  renderMethodFilter();
+}
+
 /* ---------------- 事件绑定 ---------------- */
 
 function selectTab(name) {
@@ -748,6 +839,7 @@ function selectTab(name) {
 }
 
 function bind() {
+  initMethodFilter();
   $('toggleBtn').onclick = async () => {
     const running = (await ec.proxyStatus()).running;
     try {
@@ -853,6 +945,10 @@ function bind() {
       closeExportMenu();
       return;
     }
+    if (!$('methodFilterMenu').hidden) {
+      closeMethodMenu();
+      return;
+    }
     if (!$('settingsPage').hidden) {
       closeSettings();
       return;
@@ -861,10 +957,16 @@ function bind() {
   });
 
   document.addEventListener('click', (e) => {
-    if (!$('exportMenu').hidden && !e.target.closest('.menu-wrap')) closeExportMenu();
+    if (!$('exportMenu').hidden && !e.target.closest('#exportBtn') && !e.target.closest('#exportMenu')) {
+      closeExportMenu();
+    }
+    if (!$('methodFilterMenu').hidden && !e.target.closest('#methodFilterWrap')) {
+      closeMethodMenu();
+    }
   });
   $('exportBtn').onclick = (e) => {
     e.stopPropagation();
+    closeMethodMenu();
     const open = $('exportMenu').hidden;
     $('exportMenu').hidden = !open;
     $('exportBtn').setAttribute('aria-expanded', String(open));
@@ -1026,11 +1128,6 @@ function bind() {
     state.page = 0;
     searchTimer = setTimeout(loadFlows, 200);
   };
-  $('methodFilter').onchange = (e) => {
-    state.filter.method = e.target.value;
-    state.page = 0;
-    loadFlows();
-  };
   $('statusFilter').onchange = (e) => {
     state.filter.status = e.target.value;
     state.page = 0;
@@ -1052,11 +1149,11 @@ function bind() {
     btn.textContent = '正在生成…';
     try {
       const st = await ec.seedMockFlows(100000);
-      state.filter = { q: '', method: '', status: '' };
+      state.filter = { q: '', methods: [], other: false, status: '' };
       state.page = 0;
       $('searchInput').value = '';
-      $('methodFilter').value = '';
       $('statusFilter').value = '';
+      renderMethodFilter();
       closeDetail();
       await loadFlows();
       toast(`已生成 ${st.total} 条测试数据，列表按页渲染。`, 'ok');

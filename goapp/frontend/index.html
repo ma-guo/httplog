@@ -43,7 +43,22 @@
     <section class="content">
       <div class="toolbar">
         <input id="searchInput" class="search" type="search" placeholder="搜索 URL / 主机 / 方法…" />
-        <select id="methodFilter" class="select"><option value="">全部方法</option></select>
+        <div class="menu-wrap method-filter" id="methodFilterWrap">
+          <button id="methodFilterBtn" type="button" class="select method-filter-btn" aria-haspopup="true" aria-expanded="false">
+            <span id="methodFilterLabel">所有方法</span>
+            <span class="caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="menu method-menu" id="methodFilterMenu" hidden>
+            <div class="method-menu-title">范围（单选）</div>
+            <div class="chips" id="methodModeChips">
+              <button type="button" class="chip" data-mode="all">所有方法</button>
+              <button type="button" class="chip" data-mode="other">其他</button>
+            </div>
+            <div class="menu-sep"></div>
+            <div class="method-menu-title">方法（可多选）</div>
+            <div class="chips" id="methodFilterChips"></div>
+          </div>
+        </div>
         <select id="statusFilter" class="select">
           <option value="">全部</option>
           <option value="2xx">2xx</option>
@@ -316,6 +331,18 @@
         <div class="field row">
           <label class="switch"><input type="checkbox" id="uploadEnabledInput" /><span>启用日志上报</span></label>
         </div>
+
+        <div class="field">
+          <span>上报的请求方法</span>
+          <div class="chips" id="uploadMethodChips"></div>
+          <p class="hint">只有选中的请求方法对应的日志才会上报；未选中的记录仍保留在本地抓包列表中，不会发送给收集端。修改后需点「保存上报设置」。</p>
+        </div>
+
+        <label class="field">
+          <span>包含路径</span>
+          <textarea id="uploadIncludePathsInput" rows="3" placeholder="/api/customer&#10;/visit"></textarea>
+          <p class="hint">一行一个路径，留空表示不限制。按包含关系匹配：配置 <code>/api</code> 时，<code>/api/foo</code> 和 <code>/v2/api/bar</code> 都会命中；命中任一即上报。修改后需点「保存上报设置」。</p>
+        </label>
 
         <div class="grid-2">
           <label class="field">
