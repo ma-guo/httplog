@@ -76,6 +76,7 @@ type Proxy struct {
 	interceptSeen map[string]time.Time
 	resultSeen    map[string]time.Time
 	socksSeen     map[string]time.Time
+	entrySeen     map[string]time.Time
 
 	// connectMu 把客户端套接字（"127.0.0.1:61071"）映射到它请求的 CONNECT 目标。
 	// TLS 握手错误只带客户端地址，因此有了这张表，
@@ -333,7 +334,63 @@ func (p *Proxy) handleEntry(c net.Conn) {
 		return
 	}
 	p.aliasPeer(up.LocalAddr().String(), c.RemoteAddr().String())
-	p.pipe(c, br, up)
+	// 有些客户端会发大小写不规范或缺少端口的 CONNECT 请求行
+	// （例如 EC 的 Rust WebSocket 通道发送
+	// "connect econline.workec.com HTTP/1.1"）。Go 的 net/http
+	// 原样保留方法名，go-mitmproxy 只识别大写的 CONNECT 和
+	// host:port，因此要在进入内部引擎之前规范化。
+	head := p.normalizeConnectLine(c, br)
+	if len(head) > 0 {
+		if _, err := up.Write(head); err != nil {
+			_ = c.Close()
+			_ = up.Close()
+			return
+		}
+	}
+	// 保留连接开头的一小段请求/响应字节：go-mitmproxy 和
+	// net/http 都会在部分畸形请求上直接回 400 而不打日志，
+	// 只有原始字节能说明客户端到底发了什么。
+	reqHead := &headCapture{limit: 1024, buf: append([]byte(nil), head...)}
+	respHead := &headCapture{limit: 512}
+	p.pipe(c, io.TeeReader(br, reqHead), up, io.TeeReader(up, respHead))
+	p.noteEntrySniff(c.RemoteAddr().String(), reqHead.Bytes(), respHead.Bytes())
+}
+
+// normalizeConnectLine 检查连接首行是否为 CONNECT 请求。如果
+// 方法名不是全大写或目标缺少端口，就读取首行并返回规范化后的
+// "CONNECT host:port HTTP/1.x\r\n"；普通请求返回 nil，不消费
+// 任何字节（首行仍由内部的 HTTP 引擎解析）。
+func (p *Proxy) normalizeConnectLine(c net.Conn, br *bufio.Reader) []byte {
+	first, err := br.Peek(1)
+	if err != nil || (first[0] != 'c' && first[0] != 'C') {
+		return nil
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	defer c.SetReadDeadline(time.Time{})
+	word, err := br.Peek(8)
+	if err != nil || !strings.EqualFold(string(word), "connect ") {
+		return nil
+	}
+	line, err := br.ReadString('\n')
+	if err != nil || len(line) > 8192 {
+		return nil
+	}
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return nil
+	}
+	target := fields[1]
+	if _, _, err := net.SplitHostPort(target); err != nil {
+		target = net.JoinHostPort(strings.Trim(target, "[]"), "443")
+	}
+	proto := "HTTP/1.1"
+	if len(fields) >= 3 {
+		proto = fields[2]
+	}
+	if !strings.EqualFold(fields[0], "CONNECT") {
+		return nil
+	}
+	return []byte("CONNECT " + target + " " + proto + "\r\n")
 }
 
 // aliasPeer 记录回环地址 <localAddr> 是多路复用器为真实客户端
@@ -379,8 +436,9 @@ func (p *Proxy) realPeer(addr string) string {
 	return addr
 }
 
-// pipe 把客户端连接转发给内部 HTTP 引擎。
-func (p *Proxy) pipe(client net.Conn, clientR io.Reader, up net.Conn) {
+// pipe 把客户端连接转发给内部 HTTP 引擎。upR 是上游响应
+// 的可选观察副本（诊断用），生产路径传入 up 本身。
+func (p *Proxy) pipe(client net.Conn, clientR io.Reader, up net.Conn, upR io.Reader) {
 	defer client.Close()
 	defer up.Close()
 	var wg sync.WaitGroup
@@ -394,12 +452,214 @@ func (p *Proxy) pipe(client net.Conn, clientR io.Reader, up net.Conn) {
 	}()
 	go func() {
 		defer wg.Done()
-		_, _ = io.Copy(client, up)
+		_, _ = io.Copy(client, upR)
 		if tc, ok := client.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 	}()
 	wg.Wait()
+}
+
+// headCapture 在内存里保留连接开头最多 limit 字节。
+type headCapture struct {
+	limit int
+	buf   []byte
+}
+
+func (h *headCapture) Write(p []byte) (int, error) {
+	if len(h.buf) < h.limit {
+		n := h.limit - len(h.buf)
+		if n > len(p) {
+			n = len(p)
+		}
+		h.buf = append(h.buf, p[:n]...)
+	}
+	return len(p), nil
+}
+
+func (h *headCapture) Bytes() []byte { return h.buf }
+
+// noteEntrySniff 在连接结束时检查入口数据：如果代理对请求回了
+// 400，或者请求首行根本不像 HTTP，就写一条诊断日志。日志只
+// 保留请求行和少量非敏感请求头，不输出 Cookie / Authorization
+// 等可能携带凭据的内容。同一签名 30 秒内只写一次，避免客户端
+// 重试刷屏。
+func (p *Proxy) noteEntrySniff(clientAddr string, req, resp []byte) {
+	if len(req) == 0 {
+		return
+	}
+	first := req
+	if i := bytes.IndexByte(first, '\n'); i >= 0 {
+		first = first[:i]
+	}
+	first = bytes.TrimRight(first, "\r")
+	bad := bytes.HasPrefix(resp, []byte("HTTP/1.1 400")) || bytes.HasPrefix(resp, []byte("HTTP/1.0 400")) ||
+		!plausibleHTTPStart(first)
+	if !bad {
+		return
+	}
+	sig := string(first)
+	if len(sig) > 80 {
+		sig = sig[:80]
+	}
+	now := time.Now()
+	p.tunnelMu.Lock()
+	if p.entrySeen == nil {
+		p.entrySeen = make(map[string]time.Time)
+	}
+	if last, ok := p.entrySeen[sig]; ok && now.Sub(last) < 30*time.Second {
+		p.tunnelMu.Unlock()
+		return
+	}
+	if len(p.entrySeen) > 256 {
+		for k, at := range p.entrySeen {
+			if now.Sub(at) >= 30*time.Second {
+				delete(p.entrySeen, k)
+			}
+		}
+	}
+	p.entrySeen[sig] = now
+	p.tunnelMu.Unlock()
+
+	process := clientproc.Describe(p.realPeer(clientAddr))
+	if process == "" {
+		process = clientproc.Describe(clientAddr)
+	}
+	where := clientAddr
+	if process != "" {
+		where += "，" + process
+	}
+	respFirst := resp
+	if i := bytes.IndexByte(respFirst, '\n'); i >= 0 {
+		respFirst = respFirst[:i]
+	}
+	respFirst = bytes.TrimRight(respFirst, "\r")
+	desc := "请求=" + entryHeadSummary(req)
+	if !plausibleHTTPStart(first) {
+		if sni := tlsSNI(req); sni != "" {
+			desc += " tls_sni=" + sni
+		}
+	}
+	log.Printf("入口诊断（%s）：%s；代理响应 %q", where, desc, string(respFirst))
+}
+
+// entryHeadSummary 把请求开头整理成一行诊断信息：首行原样保留，
+// 后续头只保留与路由/升级有关的字段，其余（Cookie、
+// Authorization、请求体等）一律略去，避免凭据进入运行日志。
+func entryHeadSummary(req []byte) string {
+	if i := bytes.Index(req, []byte("\r\n\r\n")); i >= 0 {
+		req = req[:i]
+	}
+	lines := bytes.Split(req, []byte("\n"))
+	var parts []string
+	if len(lines) > 0 {
+		parts = append(parts, sanitizePreview(bytes.TrimRight(lines[0], "\r"), 200))
+	}
+	keep := []string{"host", "upgrade", "connection", "proxy-connection", "origin", "user-agent"}
+	for _, raw := range lines[1:] {
+		line := string(bytes.TrimRight(raw, "\r"))
+		name, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		name = strings.ToLower(strings.TrimSpace(name))
+		allowed := false
+		for _, k := range keep {
+			if name == k {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			continue
+		}
+		parts = append(parts, name+": "+sanitizePreview([]byte(strings.TrimSpace(value)), 120))
+		if len(parts) >= 8 {
+			break
+		}
+	}
+	if len(parts) == 0 {
+		return `(空)`
+	}
+	return strings.Join(parts, `\n`)
+}
+
+// plausibleHTTPStart 判断请求首行是否像合法的 HTTP 代理请求。
+func plausibleHTTPStart(line []byte) bool {
+	for _, m := range []string{"GET ", "POST ", "PUT ", "PATCH ", "DELETE ", "HEAD ", "OPTIONS ", "TRACE ", "CONNECT "} {
+		if bytes.HasPrefix(line, []byte(m)) {
+			return true
+		}
+	}
+	return false
+}
+
+// sanitizePreview 把任意字节转为可读的单行预览。
+func sanitizePreview(b []byte, max int) string {
+	if len(b) > max {
+		b = b[:max]
+	}
+	var sb strings.Builder
+	for _, c := range b {
+		switch {
+		case c == '\r':
+			sb.WriteString(`\r`)
+		case c == '\n':
+			sb.WriteString(`\n`)
+		case c == '\t':
+			sb.WriteString(`\t`)
+		case c < 0x20 || c >= 0x7f:
+			fmt.Fprintf(&sb, `\x%02x`, c)
+		default:
+			sb.WriteByte(c)
+		}
+	}
+	return sb.String()
+}
+
+// tlsSNI 从 TLS ClientHello 里取出 SNI 主机名（取不到返回 ""）。
+func tlsSNI(b []byte) string {
+	// record(5) + handshake header(4) + version(2) + random(32)
+	if len(b) < 44 || b[0] != 0x16 || b[5] != 0x01 {
+		return ""
+	}
+	pos := 43
+	pos += 1 + int(b[pos]) // session id
+	if pos+2 > len(b) {
+		return ""
+	}
+	pos += 2 + int(b[pos])<<8 | int(b[pos+1]) // cipher suites
+	if pos >= len(b) {
+		return ""
+	}
+	pos += 1 + int(b[pos]) // compression methods
+	if pos+2 > len(b) {
+		return ""
+	}
+	end := pos + 2 + (int(b[pos])<<8 | int(b[pos+1]))
+	pos += 2
+	if end > len(b) {
+		end = len(b)
+	}
+	for pos+4 <= end {
+		typ := int(b[pos])<<8 | int(b[pos+1])
+		l := int(b[pos+2])<<8 | int(b[pos+3])
+		pos += 4
+		if pos+l > end {
+			return ""
+		}
+		if typ == 0 && l >= 5 {
+			d := b[pos : pos+l]
+			// list len(2) + name type(1) + name len(2) + name
+			n := int(d[3])<<8 | int(d[4])
+			if d[2] == 0 && 5+n <= len(d) {
+				return string(d[5 : 5+n])
+			}
+			return ""
+		}
+		pos += l
+	}
+	return ""
 }
 
 // noteSocks5 解释为什么只认 "host:port" 的客户端也能突然工作。
@@ -900,6 +1160,34 @@ func (p *Proxy) emit(rec model.Record) {
 type addon struct {
 	mp.BaseAddon
 	owner *Proxy
+}
+
+// AccessProxyServer 只在请求不是标准代理格式时被调用（例如
+// 缺少绝对 URI 的 origin-form 请求）。go-mitmproxy 随后会直接
+// 回 400，且默认不写任何日志；这里补一条诊断，写明方法、路径、
+// Host 和客户端进程，方便定位把代理端口当源站直连的客户端。
+func (a *addon) AccessProxyServer(req *http.Request, res http.ResponseWriter) {
+	if req == nil {
+		return
+	}
+	process := ""
+	if peer := a.owner.realPeer(req.RemoteAddr); peer != "" {
+		process = clientproc.Describe(peer)
+	}
+	target := req.Host
+	if target == "" {
+		target = "(空)"
+	}
+	where := ""
+	if process != "" {
+		where = "，进程 " + process
+	}
+	extra := ""
+	if up := req.Header.Get("Upgrade"); up != "" {
+		extra += "，Upgrade: " + up
+	}
+	log.Printf("收到非代理格式请求 %s %s %s（Host: %s%s）%s：代理端口不能直接当源站访问，已返回 400 Bad Request",
+		req.Method, req.URL.RequestURI(), req.Proto, target, extra, where)
 }
 
 func (a *addon) Requestheaders(f *mp.Flow) {
