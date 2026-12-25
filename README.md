@@ -14,7 +14,7 @@
 | 规则抓包 | 域名（支持 `*.example.com`）、URL 包含/排除、请求方法白名单 |
 | 完整记录 | 请求/响应头、Body、状态码、耗时、大小、WebSocket 双向消息 |
 | 脱敏 | JSON / form / query / header 中的 token、cookie、手机号等字段掩码 |
-| 落盘 | 按天写 `ec-YYYY-MM-DD.jsonl`，单文件超过 5 MB 自动续写 `-1`、`-2`，内存列表 + 归档 |
+| 落盘 | 按天写 `ec-YYYY-MM-DD-<uid>-<timestamp>.jsonl`（uid 为设备指纹派生的 8 位标识，timestamp 为 Unix 毫秒），单文件超过 5 MB 创建新时间戳文件，内存列表 + 归档 |
 | 导出 | HAR 1.2（可直接给 Chrome DevTools / Charles 看）、JSONL |
 | 实时界面 | 请求列表增量更新，详情分标签页查看 |
 | P1 监听地址 | 可只监听 `127.0.0.1`，也可监听 `0.0.0.0` 供手机/其他电脑接入 |
@@ -146,7 +146,7 @@ Java：`-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=8899`，并把 CA 导入 J
 
 ## 输出
 
-- `~/Httplog/captures/ec-YYYY-MM-DD.jsonl`：每行一条完整记录。单文件写到 5 MB 会轮转到 `ec-YYYY-MM-DD-1.jsonl`，避免日志文件过大。
+- `~/Httplog/captures/ec-YYYY-MM-DD-<uid>-<timestamp>.jsonl`：每行一条完整记录。`uid` 是由设备指纹经 SHA-256 派生的 8 位十六进制标识，`timestamp` 是创建文件时的 Unix 毫秒时间戳；单文件写到 5 MB 会创建新的时间戳文件，避免日志文件过大。旧版本生成的 `ec-YYYY-MM-DD.jsonl` 归档仍可被识别和上报。
 - 界面「导出 JSONL / HAR」会把当前内存中的记录写到同目录，并返回文件路径。
 - HAR 为 1.2 格式，含请求/响应头、Body、耗时、WebSocket 作为普通记录（消息在 `wsMessages` 字段）。
 
@@ -161,6 +161,7 @@ error / redacted / wsMessages`。
 设置页「日志上报」把按天归档发到远程收集端：
 
 - **触发规则**：距上次上报达到「每 N 分钟」**或**待上报日志达到「N MB」，任一先满足即上报一次。
+- **状态展示**：设置页显示当前日志文件总大小、下次上报倒计时，并提供「上报日志记录」入口查看每次达到时间/大小条件或手动上报的过程记录（上报时间、触发条件、文件名与大小、上报结果、上报耗时）；上报开始时先写入「上报中」记录，结束后更新为「成功」或「失败」并记录耗时（按整数显示为 ms / s）；记录保存在配置目录 `upload-history.jsonl`，最多保留最新 5000 条，列表每页显示 50 条，可确认后清除单条或全部记录，清除记录不会删除本地待上报日志。
 - **请求方法过滤**：设置页「上报的请求方法」勾选支持的方法（GET / POST / PUT / PATCH / DELETE / HEAD / OPTIONS / WS），只有选中方法的记录会被写入上传文件；未选中的记录仍保留在本地抓包列表中，但不会发送给收集端。仅含未选中方法的归档在下次上报时直接清理，不发起 HTTP 请求。
 - **包含路径过滤**：设置页「包含路径」一行一个路径，留空表示不限制；采用包含匹配，配置 `/api` 时 `/api/foo`、`/v2/api/bar` 都命中，命中任一即上报。方法与路径需同时满足。
 - **请求**：`POST <地址>`，`multipart/form-data`，字段 `files`（可重复）；认证信息以 `Authorization: Bearer <token>` 发送。

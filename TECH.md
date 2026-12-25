@@ -204,9 +204,10 @@ keytool -importcert -alias httplog -file "<CA 目录>/certs/ca.pem" \
 
 设置页还有两张卡片，用于把数据送出本机。
 
-**日志上报**：按天 JSONL 归档上报到收集端。
+**日志上报**：按天 JSONL 归档上报到收集端。归档命名为 `ec-YYYY-MM-DD-<uid>-<timestamp>.jsonl`，`uid` 是设备指纹派生出的 8 位标识，`timestamp` 为创建时的 Unix 毫秒时间戳。
 
 - 触发：距上次上报达到「每 N 分钟」**或**待上报日志达到「N MB」，任一先满足即上报一次。
+- 状态展示：设置页显示当前日志总大小、下一次上报倒计时；「上报日志记录」展示每次定时/大小阈值/手动上报的过程记录（时间、触发条件、文件名与大小、结果、耗时），开始上报即写入「上报中」，完成后更新为成功或失败并记录整数 ms/s 耗时，持久化到配置目录的 `upload-history.jsonl`，最多保留最新 5000 条；列表每页 50 条，可确认后清除单条或全部记录（不会删除本地日志）。
 - 请求：`POST <地址>`，`multipart/form-data`，字段 `files`；配置的认证信息写入 `Authorization: Bearer <token>`。
 - 删除条件：HTTP 2xx **且**响应体返回 `success` 字符串（纯文本 `success`，或 JSON `{"success":"success"}`）。只有确认接收成功才删除本地日志；其它响应一律保留，等下一次重试，避免数据丢失。
 - 「立即上报」忽略阈值，手动发一次。
@@ -231,6 +232,6 @@ keytool -importcert -alias httplog -file "<CA 目录>/certs/ca.pem" \
 
 ## 数据与隐私
 
-- 记录只写在本机：`~/Httplog/captures/ec-YYYY-MM-DD.jsonl`。
+- 记录只写在本机：`~/Httplog/captures/ec-YYYY-MM-DD-<uid>-<timestamp>.jsonl`。
 - 默认开启脱敏，但**脱敏只处理字段名命中的值**；自定义字段请在「设置 → 敏感字段」补充。
 - 导出的 HAR / JSONL 可能包含个人信息，分享前请确认。

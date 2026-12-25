@@ -79,10 +79,11 @@ func New(cfgPath string) (*App, error) {
 	})
 	a.sys = sysproxy.New(filepath.Join(filepath.Dir(cfgPath), "system-proxy.json"))
 	a.up = upload.New(upload.Options{
-		Config:   a.Config,
-		Snapshot: a.store.SnapshotArchives,
-		Stats:    a.store.ArchiveStats,
-		Remove:   a.store.RemoveArchives,
+		Config:      a.Config,
+		Snapshot:    a.store.SnapshotArchives,
+		Stats:       a.store.ArchiveStats,
+		Remove:      a.store.RemoveArchives,
+		HistoryPath: filepath.Join(filepath.Dir(cfgPath), "upload-history.jsonl"),
 		OnStatus: func(st model.UploadStatus) {
 			if a.OnUpload != nil {
 				a.OnUpload(st)
@@ -430,6 +431,43 @@ func (a *App) UploadNow() model.UploadResult {
 		return model.UploadResult{OK: false, Message: "上报尚未就绪"}
 	}
 	return a.up.ReportNow()
+}
+
+// UploadRecords 返回分页后的上报行为记录，最新在前。
+func (a *App) UploadRecords(page, pageSize int) model.UploadRecordsResult {
+	if a.up == nil {
+		return model.UploadRecordsResult{
+			OK:       true,
+			Records:  []model.UploadRecord{},
+			Page:     1,
+			PageSize: pageSize,
+		}
+	}
+	return a.up.RecordsPage(page, pageSize)
+}
+
+// ClearUploadRecord 清除单条上报记录。
+func (a *App) ClearUploadRecord(id int64) model.UploadClearResult {
+	if a.up == nil {
+		return model.UploadClearResult{OK: true}
+	}
+	removed, err := a.up.ClearRecord(id)
+	if err != nil {
+		return model.UploadClearResult{OK: false, Removed: removed, Message: err.Error()}
+	}
+	return model.UploadClearResult{OK: true, Removed: removed}
+}
+
+// ClearUploadRecords 清除全部上报记录。
+func (a *App) ClearUploadRecords() model.UploadClearResult {
+	if a.up == nil {
+		return model.UploadClearResult{OK: true}
+	}
+	removed, err := a.up.ClearRecords()
+	if err != nil {
+		return model.UploadClearResult{OK: false, Removed: removed, Message: err.Error()}
+	}
+	return model.UploadClearResult{OK: true, Removed: removed}
 }
 
 // SetSystemProxy 开启或关闭系统级代理。

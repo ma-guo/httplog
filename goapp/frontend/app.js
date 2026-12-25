@@ -3,6 +3,7 @@
 const ALL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 const KNOWN_METHODS = ALL_METHODS.concat(['WS']);
 const PAGE_SIZE = 200;
+const UPLOAD_RECORDS_PAGE_SIZE = 50;
 
 const state = {
   config: null,
@@ -15,6 +16,10 @@ const state = {
   listTotal: 0,
   status: null,
   upload: null,
+  uploadRecords: [],
+  uploadRecordsPage: 1,
+  uploadRecordsTotal: 0,
+  uploadRecordsTotalPages: 1,
   webhook: null,
 };
 
@@ -63,6 +68,7 @@ function bindBridge() {
     installCa: () => call('InstallCA'),
     revealCa: () => call('RevealCA'),
     openLogs: () => call('OpenLogs'),
+    openOutputDir: () => call('OpenOutputDir'),
     seedMockFlows: (n) => call('SeedMockFlows', n),
     listFlows: (q) => call('ListFlows', q),
     getFlow: (id) => call('GetFlow', id),
@@ -73,6 +79,9 @@ function bindBridge() {
     openExternal: (u) => call('OpenExternal', u),
     networkInfo: () => call('NetworkInfo'),
     uploadStatus: () => call('UploadStatus'),
+    uploadRecords: (page, pageSize) => call('UploadRecords', page, pageSize),
+    clearUploadRecord: (id) => call('ClearUploadRecord', id),
+    clearUploadRecords: () => call('ClearUploadRecords'),
     uploadNow: () => call('UploadNow'),
     webhookStatus: () => call('WebhookStatus'),
     on: (event, handler) => (window.mygo ? window.mygo.on(event, handler) : () => {}),
@@ -103,6 +112,31 @@ function fmtBytes(n) {
 function fmtTime(ts) {
   const d = new Date(ts);
   return d.toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+function fmtDateTime(ts) {
+  const d = new Date(ts);
+  return d.toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+}
+
+function fmtDuration(ms) {
+  if (ms === null || ms === undefined || ms === '' || !Number.isFinite(Number(ms))) return '—';
+  const n = Math.max(0, Number(ms));
+  if (n < 1000) return `${Math.round(n)} ms`;
+  return `${Math.max(1, Math.round(n / 1000))} s`;
+}
+
+function fmtCountdown(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function statusClass(status, error) {
@@ -177,8 +211,16 @@ async function boot() {
     refreshStats();
   });
   ec.on('proxy:status', (s) => renderStatus(s));
-  ec.on('upload:status', (st) => renderUploadStatus(st));
+  ec.on('upload:status', (st) => {
+    renderUploadStatus(st);
+    if (!$('uploadLogsModal').hidden) refreshUploadLogs();
+  });
   ec.on('webhook:status', (st) => renderWebhookStatus(st));
+
+  // 倒计时在本地每秒刷新，不额外调用后端。
+  setInterval(() => {
+    if (!$('settingsPage').hidden) renderUploadMetrics();
+  }, 1000);
 }
 
 async function refreshUploadStatus() {
@@ -363,7 +405,12 @@ async function saveUpload() {
   }
   await saveConfig({ upload }, '上报设置已保存。');
   fillForm(state.config);
+  renderUploadMetrics();
   refreshUploadStatus();
+}
+
+function currentUploadConfig() {
+  return (state.config && state.config.upload) || {};
 }
 
 function renderUploadStatus(st) {
@@ -372,12 +419,18 @@ function renderUploadStatus(st) {
   if (!st || !st.enabled) {
     el.className = 'status-line';
     el.textContent = '未启用日志上报。';
+    renderUploadMetrics();
     return;
   }
   const bits = [];
   bits.push(st.pendingFiles
     ? `待上报 ${st.pendingFiles} 个文件 · ${fmtBytes(st.pendingBytes)}`
     : '暂无待上报日志');
+  if (st.uploading || st.uploadingFiles > 0) {
+    bits.push(st.uploadingFiles
+      ? `正在上报 ${st.uploadingFiles} 个文件`
+      : '正在上报…');
+  }
   if (st.lastAt) {
     bits.push(`最近 ${fmtTime(st.lastAt)} ${st.lastOk ? '成功' : '失败'}`);
   }
@@ -385,6 +438,329 @@ function renderUploadStatus(st) {
   if (st.message) text += `（${st.message}）`;
   el.className = 'status-line' + (st.lastAt && !st.lastOk ? ' err' : '');
   el.textContent = text;
+  renderUploadMetrics();
+}
+
+function renderUploadMetrics() {
+  const st = state.upload;
+  const cfg = currentUploadConfig();
+  const pendingFiles = st ? (st.pendingFiles || 0) : 0;
+  const pendingBytes = st ? (st.pendingBytes || 0) : 0;
+  const sizeMB = Math.max(1, Number(cfg.sizeMB) || 10);
+  const interval = Math.max(1, Number(cfg.intervalMinutes) || 5);
+  const enabled = !!(st && st.enabled);
+  const url = (st && st.url) || cfg.url || '';
+
+  const recordCount = st ? (st.recordCount || 0) : 0;
+  const countEl = $('uploadLogsCount');
+  if (countEl) {
+    countEl.textContent = recordCount > 99 ? '99+' : String(recordCount);
+    countEl.hidden = recordCount === 0;
+  }
+
+  $('uploadSizeNow').textContent = fmtBytes(pendingBytes);
+  $('uploadSizeSub').textContent = `${pendingFiles} 个待上报文件 · 阈值 ${sizeMB} MB`;
+
+  const cd = $('uploadCountdown');
+  const sub = $('uploadCountdownSub');
+  const metric = cd.closest('.upload-metric');
+  if (metric) metric.classList.remove('hot');
+
+  if (!enabled) {
+    cd.textContent = '--:--';
+    sub.textContent = '未启用自动上报';
+    return;
+  }
+  if (!url) {
+    cd.textContent = '--:--';
+    sub.textContent = '未填写上报地址';
+    return;
+  }
+  if (pendingFiles > 0 && pendingBytes >= sizeMB * 1024 * 1024) {
+    cd.textContent = '≤15 秒';
+    sub.textContent = `已达到 ${sizeMB} MB 大小阈值，等待后台检查`;
+    if (metric) metric.classList.add('hot');
+    return;
+  }
+  if (!st || !st.nextAt) {
+    cd.textContent = '--:--';
+    sub.textContent = `每 ${interval} 分钟触发 · 等待上传器状态`;
+    return;
+  }
+  const remain = st.nextAt - Date.now();
+  if (remain <= 0) {
+    if (pendingFiles === 0) {
+      cd.textContent = '等待日志';
+      sub.textContent = `每 ${interval} 分钟检查 · 当前没有待上报日志`;
+    } else {
+      cd.textContent = '即将上报';
+      sub.textContent = `每 ${interval} 分钟触发 · 后台将在 15 秒内检查`;
+      if (metric) metric.classList.add('hot');
+    }
+  } else {
+    cd.textContent = fmtCountdown(remain);
+    sub.textContent = `每 ${interval} 分钟触发 · 预计 ${fmtTime(st.nextAt)}`;
+  }
+}
+
+let uploadLogsSeq = 0;
+
+function openUploadLogs() {
+  state.uploadRecordsPage = 1;
+  $('uploadLogsModal').hidden = false;
+  $('uploadLogsSummary').textContent = '正在读取上报记录…';
+  $('uploadLogsBody').innerHTML = '<div class="modal-loading">加载中…</div>';
+  $('uploadLogsClearAllBtn').disabled = true;
+  $('uploadLogsPrevBtn').disabled = true;
+  $('uploadLogsNextBtn').disabled = true;
+  $('uploadLogsPageInfo').textContent = `第 1 / 1 页 · 每页 ${UPLOAD_RECORDS_PAGE_SIZE} 条`;
+  refreshUploadStatus();
+  refreshUploadLogs();
+  $('uploadLogsCloseBtn').focus();
+}
+
+function closeUploadLogs() {
+  $('uploadLogsModal').hidden = true;
+  uploadLogsSeq++;
+}
+
+async function refreshUploadLogs(page) {
+  if ($('uploadLogsModal').hidden) return;
+  if (page) state.uploadRecordsPage = page;
+  const seq = ++uploadLogsSeq;
+  try {
+    const r = await ec.uploadRecords(state.uploadRecordsPage || 1, UPLOAD_RECORDS_PAGE_SIZE);
+    if (seq !== uploadLogsSeq) return;
+    renderUploadLogs(r);
+  } catch (err) {
+    if (seq !== uploadLogsSeq) return;
+    state.uploadRecords = [];
+    state.uploadRecordsTotal = 0;
+    $('uploadLogsClearAllBtn').disabled = true;
+    $('uploadLogsPrevBtn').disabled = true;
+    $('uploadLogsNextBtn').disabled = true;
+    $('uploadLogsSummary').textContent = '读取失败';
+    $('uploadLogsBody').innerHTML = `<div class="modal-empty">${escapeHtml(err.message || '无法读取上报日志记录')}</div>`;
+  }
+}
+
+function changeUploadLogsPage(delta) {
+  const current = state.uploadRecordsPage || 1;
+  const totalPages = state.uploadRecordsTotalPages || 1;
+  const target = Math.min(totalPages, Math.max(1, current + delta));
+  if (target === current) return;
+  refreshUploadLogs(target);
+}
+
+function uploadTriggerText(rec) {
+  const trigger = rec && rec.trigger;
+  const interval = Number(rec && rec.intervalMinutes) || 0;
+  const sizeMB = Number(rec && rec.sizeMB) || 0;
+  if (trigger === 'manual') {
+    return { label: '手动上报', detail: '忽略触发条件，立即上报' };
+  }
+  if (trigger === 'size') {
+    return { label: '大小触发', detail: sizeMB ? `达到 ${sizeMB} MB 阈值` : '达到文件大小阈值' };
+  }
+  if (trigger === 'interval+size') {
+    const bits = [];
+    if (interval) bits.push(`每 ${interval} 分钟`);
+    if (sizeMB) bits.push(`${sizeMB} MB`);
+    return { label: '时间 + 大小', detail: bits.length ? `${bits.join(' 且 ')} 条件达到` : '时间与大小条件达到' };
+  }
+  if (trigger === 'interval') {
+    return { label: '时间触发', detail: interval ? `达到每 ${interval} 分钟` : '达到时间间隔' };
+  }
+  return { label: '自动上报', detail: '达到上报条件' };
+}
+
+function renderUploadRecordFiles(rec) {
+  const files = Array.isArray(rec.files) ? rec.files : [];
+  if (!files.length) return '<span class="cell-dim">—</span>';
+  const items = files.map((f) => {
+    let meta = fmtBytes(Number(f.size) || 0);
+    if (f.status === 'filtered') {
+      meta += ' · 已过滤未发送';
+    } else if (f.status === 'failed') {
+      meta += ' · 未发送';
+    } else if (f.status === 'sent') {
+      const sent = Number(f.sentBytes) || 0;
+      meta += Number(f.size) && sent !== Number(f.size)
+        ? ` · 已发送 ${fmtBytes(sent)}`
+        : ' · 已发送';
+    } else if (f.status === 'uploading') {
+      meta += ' · 上报中';
+    } else {
+      meta += ' · 未上报';
+    }
+    return `<div class="upload-record-file">
+      <span class="file-name">${escapeHtml(f.name || '')}</span>
+      <span class="file-meta">${escapeHtml(meta)}</span>
+    </div>`;
+  }).join('');
+  return `<div class="upload-record-files">${items}</div>`;
+}
+
+function uploadRecordResult(rec) {
+  if (rec && rec.status === 'uploading') {
+    return { label: '上报中', cls: 'pending' };
+  }
+  return rec && rec.ok
+    ? { label: '成功', cls: 'ok' }
+    : { label: '失败', cls: 'err' };
+}
+
+function renderUploadLogs(r) {
+  const records = (r && Array.isArray(r.records)) ? r.records : [];
+  const total = Number(r && r.total) || 0;
+  const pageSize = Number(r && r.pageSize) || UPLOAD_RECORDS_PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(totalPages, Math.max(1, Number(r && r.page) || 1));
+  const okCount = Number(r && r.successCount) || 0;
+  const failCount = Number(r && r.failedCount) || 0;
+  const uploadingCount = Number(r && r.uploadingCount) || 0;
+  state.uploadRecords = records;
+  state.uploadRecordsPage = page;
+  state.uploadRecordsTotal = total;
+  state.uploadRecordsTotalPages = totalPages;
+  let summary = total
+    ? `共 ${total} 条上报记录 · 成功 ${okCount} · 失败 ${failCount}`
+    : '暂无上报记录';
+  if (total && uploadingCount) summary += ` · 上报中 ${uploadingCount}`;
+  $('uploadLogsSummary').textContent = summary;
+  $('uploadLogsClearAllBtn').disabled = total === 0;
+  $('uploadLogsPageInfo').textContent = `第 ${page} / ${totalPages} 页 · 每页 ${pageSize} 条`;
+  $('uploadLogsPrevBtn').disabled = total === 0 || page <= 1;
+  $('uploadLogsNextBtn').disabled = total === 0 || page >= totalPages;
+
+  const body = $('uploadLogsBody');
+  if (!total || !records.length) {
+    body.innerHTML = `<div class="modal-empty">${total
+      ? '当前页没有记录，请刷新或翻到其他页。'
+      : '暂无上报记录。达到「每 N 分钟」或「N MB」条件触发上报，或点击「立即上报」后，这里会记录每次上报的时间、文件大小、文件名与结果。'}</div>`;
+    return;
+  }
+  const rows = records.map((rec) => {
+    const trg = uploadTriggerText(rec);
+    const files = Array.isArray(rec.files) ? rec.files : [];
+    const archiveBytes = Number(rec.archiveBytes)
+      || files.reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+    const sentBytes = Number(rec.sentBytes) || 0;
+    const archiveFiles = Number(rec.archiveFiles) || files.length;
+    const sentFiles = Number(rec.sentFiles) || 0;
+    const result = uploadRecordResult(rec);
+    const duration = result.cls === 'pending' ? '—' : fmtDuration(rec.durationMs);
+    const resultMsg = rec.message ? ` title="${escapeHtml(rec.message)}"` : '';
+    const id = Number(rec.id) || 0;
+    return `<tr>
+      <td class="record-time"><div class="cell-mono">${escapeHtml(fmtDateTime(rec.at))}</div></td>
+      <td class="record-trigger">
+        <span class="trigger-label">${escapeHtml(trg.label)}</span>
+        <div class="trigger-detail">${escapeHtml(trg.detail)}</div>
+      </td>
+      <td class="record-files">${renderUploadRecordFiles(rec)}</td>
+      <td class="record-size">
+        <div class="cell-mono">${escapeHtml(fmtBytes(archiveBytes))}</div>
+        <div class="cell-sub">发送 ${escapeHtml(fmtBytes(sentBytes))} · ${sentFiles}/${archiveFiles} 个文件</div>
+      </td>
+      <td class="record-result">
+        <span class="record-result-badge ${result.cls}"${resultMsg}>${result.label}</span>
+      </td>
+      <td class="record-duration"><span class="cell-mono">${escapeHtml(duration)}</span></td>
+      <td class="col-action"><button type="button" class="btn small danger upload-log-clear" data-id="${id}">清除</button></td>
+    </tr>`;
+  }).join('');
+  body.innerHTML = `<table class="upload-record-table">
+    <thead><tr>
+      <th>上报时间</th>
+      <th>触发条件</th>
+      <th>文件（文件名 / 大小）</th>
+      <th>文件大小</th>
+      <th>上报结果</th>
+      <th>上报耗时</th>
+      <th class="col-action">操作</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <p class="hint upload-log-hint">这里记录每次达到触发条件或手动上报的过程；清除记录不会删除本地待上报日志。</p>`;
+}
+
+let uploadClearing = false;
+
+async function clearUploadRecord(id) {
+  if (uploadClearing || !id) return;
+  const rec = (state.uploadRecords || []).find((r) => Number(r.id) === Number(id));
+  const desc = rec ? `${fmtDateTime(rec.at)} 的${uploadRecordResult(rec).label}上报记录` : `ID ${id} 的上报记录`;
+  const ok = window.confirm(`确定清除 ${desc}？\n仅清除上报记录，不会删除本地待上报日志。`);
+  if (!ok) return;
+  uploadClearing = true;
+  try {
+    const r = await ec.clearUploadRecord(Number(id));
+    if (!r.ok) {
+      toast(r.message || '清除失败', 'err');
+    } else {
+      toast(r.removed ? '已清除上报记录' : '记录已不存在。', r.removed ? 'ok' : '');
+    }
+  } catch (err) {
+    toast(`清除失败：${err.message}`, 'err');
+  } finally {
+    uploadClearing = false;
+  }
+  await refreshUploadStatus();
+  await refreshUploadLogs();
+}
+
+async function clearAllUploadFiles() {
+  if (uploadClearing) return;
+  const total = state.uploadRecordsTotal || 0;
+  if (!total) {
+    toast('没有可清除的上报记录。');
+    return;
+  }
+  const ok = window.confirm(`确定清除全部 ${total} 条上报记录？\n仅清除记录，不会删除本地待上报日志，清除后不可恢复。`);
+  if (!ok) return;
+  uploadClearing = true;
+  try {
+    const r = await ec.clearUploadRecords();
+    if (!r.ok) {
+      toast(r.removed
+        ? `已清除 ${r.removed} 条记录，但后续失败：${r.message || '未知错误'}`
+        : (r.message || '清除失败'), 'err');
+    } else {
+      toast(r.removed ? `已清除全部 ${r.removed} 条上报记录` : '没有可清除的上报记录。', r.removed ? 'ok' : '');
+    }
+  } catch (err) {
+    toast(`清除失败：${err.message}`, 'err');
+  } finally {
+    uploadClearing = false;
+  }
+  await refreshUploadStatus();
+  await refreshUploadLogs();
+}
+
+async function runUploadNow(btn) {
+  if (!btn || btn.classList.contains('loading')) return;
+  const label = btn.textContent;
+  btn.classList.add('loading');
+  btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  btn.textContent = '上报中…';
+  try {
+    const r = await ec.uploadNow();
+    const detail = r.files
+      ? `已上报 ${r.files} 个文件（${fmtBytes(r.bytes)}）`
+      : (r.message || '没有待上报的日志');
+    toast(r.ok ? detail : (r.message || '上报失败'), r.ok ? 'ok' : 'err');
+  } catch (err) {
+    toast(`上报失败：${err.message}`, 'err');
+  } finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    btn.textContent = label;
+  }
+  await refreshUploadStatus();
+  if (!$('uploadLogsModal').hidden) refreshUploadLogs();
 }
 
 /* ---------------- Webhook 推送 ---------------- */
@@ -428,18 +804,29 @@ function renderWebhookStatus(st) {
 
 /* ---------------- 设置页 ---------------- */
 
+let uploadPollTimer = null;
+
 function openSettings() {
   if (state.config) fillForm(state.config);
+  renderUploadMetrics();
   refreshUploadStatus();
   refreshWebhookStatus();
   $('settingsPage').hidden = false;
   document.body.classList.add('settings-open');
+  clearInterval(uploadPollTimer);
+  uploadPollTimer = setInterval(() => {
+    refreshUploadStatus();
+    if (!$('uploadLogsModal').hidden) refreshUploadLogs();
+  }, 5000);
   $('settingsCloseBtn').focus();
 }
 
 function closeSettings() {
   $('settingsPage').hidden = true;
   document.body.classList.remove('settings-open');
+  clearInterval(uploadPollTimer);
+  uploadPollTimer = null;
+  closeUploadLogs();
 }
 
 function closeExportMenu() {
@@ -881,30 +1268,29 @@ function bind() {
   $('saveRulesBtn').onclick = saveRules;
   $('saveUploadBtn').onclick = saveUpload;
   $('saveWebhookBtn').onclick = saveWebhook;
-  $('uploadNowBtn').onclick = async () => {
-    const btn = $('uploadNowBtn');
-    if (btn.classList.contains('loading')) return;
-    const label = btn.textContent;
-    btn.classList.add('loading');
-    btn.disabled = true;
-    btn.setAttribute('aria-busy', 'true');
-    btn.textContent = '上报中…';
-    try {
-      const r = await ec.uploadNow();
-      const detail = r.files
-        ? `已上报 ${r.files} 个文件（${fmtBytes(r.bytes)}）`
-        : (r.message || '没有待上报的日志');
-      toast(r.ok ? detail : (r.message || '上报失败'), r.ok ? 'ok' : 'err');
-    } catch (err) {
-      toast(`上报失败：${err.message}`, 'err');
-    } finally {
-      btn.classList.remove('loading');
-      btn.disabled = false;
-      btn.removeAttribute('aria-busy');
-      btn.textContent = label;
-    }
+  $('uploadNowBtn').onclick = () => runUploadNow($('uploadNowBtn'));
+  $('uploadLogsBtn').onclick = openUploadLogs;
+  $('uploadLogsCloseBtn').onclick = closeUploadLogs;
+  $('uploadLogsRefreshBtn').onclick = () => {
     refreshUploadStatus();
+    refreshUploadLogs();
   };
+  $('uploadLogsClearAllBtn').onclick = clearAllUploadFiles;
+  $('uploadLogsOpenDirBtn').onclick = async () => {
+    try {
+      const r = await ec.openOutputDir();
+      if (!r.ok) toast(r.message || '无法打开日志文件夹', 'err');
+    } catch (err) {
+      toast(`打开日志文件夹失败：${err.message}`, 'err');
+    }
+  };
+  $('uploadLogsPrevBtn').onclick = () => changeUploadLogsPage(-1);
+  $('uploadLogsNextBtn').onclick = () => changeUploadLogsPage(1);
+  $('uploadLogsBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('.upload-log-clear');
+    if (!btn) return;
+    clearUploadRecord(Number(btn.dataset.id) || 0);
+  });
 
   $('settingsBtn').onclick = openSettings;
   $('settingsCloseBtn').onclick = closeSettings;
@@ -941,6 +1327,10 @@ function bind() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!$('uploadLogsModal').hidden) {
+      closeUploadLogs();
+      return;
+    }
     if (!$('exportMenu').hidden) {
       closeExportMenu();
       return;
@@ -957,6 +1347,9 @@ function bind() {
   });
 
   document.addEventListener('click', (e) => {
+    if (!$('uploadLogsModal').hidden && e.target === $('uploadLogsModal')) {
+      closeUploadLogs();
+    }
     if (!$('exportMenu').hidden && !e.target.closest('#exportBtn') && !e.target.closest('#exportMenu')) {
       closeExportMenu();
     }

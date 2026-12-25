@@ -224,15 +224,20 @@ type ExportResult struct {
 
 // UploadStatus 描述设置页显示的日志上报状态。
 type UploadStatus struct {
-	Enabled      bool   `json:"enabled"`
-	URL          string `json:"url,omitempty"`
-	LastAt       int64  `json:"lastAt,omitempty"`
-	LastOK       bool   `json:"lastOk"`
-	LastFiles    int    `json:"lastFiles"`
-	LastBytes    int64  `json:"lastBytes"`
-	Message      string `json:"message,omitempty"`
-	PendingFiles int    `json:"pendingFiles"`
-	PendingBytes int64  `json:"pendingBytes"`
+	Enabled        bool   `json:"enabled"`
+	URL            string `json:"url,omitempty"`
+	LastAt         int64  `json:"lastAt,omitempty"`
+	LastOK         bool   `json:"lastOk"`
+	LastFiles      int    `json:"lastFiles"`
+	LastBytes      int64  `json:"lastBytes"`
+	Message        string `json:"message,omitempty"`
+	PendingFiles   int    `json:"pendingFiles"`
+	PendingBytes   int64  `json:"pendingBytes"`
+	RecordCount    int    `json:"recordCount"`
+	Uploading      bool   `json:"uploading,omitempty"`
+	UploadingFiles int    `json:"uploadingFiles,omitempty"`
+	// NextAt 是下一次按时间条件触发上报的 Unix 毫秒时间戳。
+	NextAt int64 `json:"nextAt,omitempty"`
 }
 
 // UploadResult 是手动上报的返回值。
@@ -240,6 +245,78 @@ type UploadResult struct {
 	OK      bool   `json:"ok"`
 	Files   int    `json:"files"`
 	Bytes   int64  `json:"bytes"`
+	Message string `json:"message,omitempty"`
+}
+
+// 上报触发方式，用于区分每次上报行为记录的原因。
+const (
+	UploadTriggerManual       = "manual"
+	UploadTriggerInterval     = "interval"
+	UploadTriggerSize         = "size"
+	UploadTriggerIntervalSize = "interval+size"
+)
+
+// 单个归档在一次上报中的处理状态。
+const (
+	UploadFileStateSent     = "sent"
+	UploadFileStateFiltered = "filtered"
+	UploadFileStateFailed   = "failed"
+)
+
+// 上报记录在列表「上报结果」列中的状态：上报中 / 成功 / 失败。
+const (
+	UploadRecordStateUploading = "uploading"
+	UploadRecordStateSuccess   = "success"
+	UploadRecordStateFailed    = "failed"
+)
+
+// UploadRecordFile 是一次上报中涉及的本地归档文件及结果。
+type UploadRecordFile struct {
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	SentBytes int64  `json:"sentBytes"`
+	Status    string `json:"status"`
+}
+
+// UploadRecord 描述一个日志文件的上报行为记录（定时、大小阈值或手动触发）。
+// 一次上报涉及多个文件时，每个文件各自写入一条记录。
+type UploadRecord struct {
+	ID      int64  `json:"id"`
+	At      int64  `json:"at"`
+	Trigger string `json:"trigger"`
+	// Status 是记录结果：uploading / success / failed。
+	Status string `json:"status,omitempty"`
+	// DurationMs 是该文件从开始上报到处理结束所花的时间（毫秒）。
+	DurationMs      int64              `json:"durationMs"`
+	OK              bool               `json:"ok"`
+	SentFiles       int                `json:"sentFiles"`
+	SentBytes       int64              `json:"sentBytes"`
+	ArchiveFiles    int                `json:"archiveFiles"`
+	ArchiveBytes    int64              `json:"archiveBytes"`
+	Files           []UploadRecordFile `json:"files"`
+	Message         string             `json:"message,omitempty"`
+	IntervalMinutes int                `json:"intervalMinutes,omitempty"`
+	SizeMB          int                `json:"sizeMb,omitempty"`
+}
+
+// UploadRecordsResult 是设置页「上报日志记录」的一页数据。
+type UploadRecordsResult struct {
+	OK             bool           `json:"ok"`
+	Records        []UploadRecord `json:"records"`
+	Total          int            `json:"total"`
+	Page           int            `json:"page"`
+	PageSize       int            `json:"pageSize"`
+	SuccessCount   int            `json:"successCount"`
+	FilteredCount  int            `json:"filteredCount"`
+	FailedCount    int            `json:"failedCount"`
+	UploadingCount int            `json:"uploadingCount"`
+	Message        string         `json:"message,omitempty"`
+}
+
+// UploadClearResult 是清除上报记录的结果。
+type UploadClearResult struct {
+	OK      bool   `json:"ok"`
+	Removed int    `json:"removed"`
 	Message string `json:"message,omitempty"`
 }
 

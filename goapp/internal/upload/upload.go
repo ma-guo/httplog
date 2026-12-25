@@ -34,7 +34,13 @@ const (
 	// singleUploadThreshold 用于隔离大归档：超过它的文件
 	// 单独 POST，避免一个慢文件拖住其余积压。
 	singleUploadThreshold = 1 << 20 // 1 MiB
-	userAgent             = "httplog/0.1.4"
+	// maxBatchFiles/maxBatchBytes 限制一个并发批次的大小，
+	// 让多天的积压日志可以拆成多个 POST 并行上传。
+	maxBatchFiles = 16
+	maxBatchBytes = 8 << 20 // 8 MiB
+	// defaultUploadWorkers 是一次上报中并发的 HTTP POST 数量。
+	defaultUploadWorkers = 4
+	userAgent            = "httplog/0.1.4"
 )
 
 // Options 把上报器接到抓包存储。
@@ -49,30 +55,43 @@ type Options struct {
 	Remove func([]string) error
 	// 上报状态变化时调用 OnStatus。
 	OnStatus func(model.UploadStatus)
+	// HistoryPath 是上报行为记录文件（JSONL）。为空时只保存在内存中。
+	HistoryPath string
 }
 
 // Server 是日志上报器。
 type Server struct {
-	opts   Options
-	client *http.Client
+	opts    Options
+	client  *http.Client
+	history *history
 
-	mu      sync.Mutex
-	last    model.UploadStatus
-	lastRun time.Time
-	started bool
+	mu             sync.Mutex
+	last           model.UploadStatus
+	lastRun        time.Time
+	started        bool
+	uploading      bool
+	uploadingFiles int
 
 	reportMu sync.Mutex
-	kick     chan struct{}
-	stop     chan struct{}
+
+	// schedMu 协调后台上报任务：同一时刻只执行一个上报周期，
+	// 手动上报在周期进行中最多排队一次。
+	schedMu       sync.Mutex
+	active        bool
+	pendingManual bool
+
+	kick chan struct{}
+	stop chan struct{}
 }
 
 // New 创建上报器。调用 Start 开始后台循环。
 func New(opts Options) *Server {
 	return &Server{
-		opts:   opts,
-		client: &http.Client{},
-		kick:   make(chan struct{}, 1),
-		stop:   make(chan struct{}),
+		opts:    opts,
+		client:  &http.Client{},
+		history: newHistory(opts.HistoryPath),
+		kick:    make(chan struct{}, 1),
+		stop:    make(chan struct{}),
 	}
 }
 
@@ -120,24 +139,25 @@ func (s *Server) loop() {
 		case <-s.kick:
 		case <-ticker.C:
 		}
-		s.maybeReport()
+		s.maybeReportAsync()
 	}
 }
 
-func (s *Server) maybeReport() {
+// evaluateReport 检查定时/大小阈值条件；满足时返回当前配置和触发原因。
+func (s *Server) evaluateReport() (config.Upload, string, bool) {
 	cfg := s.opts.Config().Upload
 	if !cfg.Enabled || strings.TrimSpace(cfg.URL) == "" {
-		return
+		return cfg, "", false
 	}
 	if cfg.Methods != nil && len(cfg.Methods) == 0 {
-		return
+		return cfg, "", false
 	}
 	if s.opts.Stats == nil || s.opts.Snapshot == nil {
-		return
+		return cfg, "", false
 	}
 	files, bytes := s.opts.Stats()
 	if files == 0 {
-		return
+		return cfg, "", false
 	}
 	s.mu.Lock()
 	lastRun := s.lastRun
@@ -145,75 +165,364 @@ func (s *Server) maybeReport() {
 
 	interval := time.Duration(cfg.IntervalMinutes) * time.Minute
 	sizeLimit := int64(cfg.SizeMB) << 20
-	if time.Since(lastRun) < interval && bytes < sizeLimit {
-		return
+	timeDue := time.Since(lastRun) >= interval
+	sizeDue := bytes >= sizeLimit
+	if !timeDue && !sizeDue {
+		return cfg, "", false
 	}
-	s.report(cfg)
+	trigger := model.UploadTriggerInterval
+	switch {
+	case timeDue && sizeDue:
+		trigger = model.UploadTriggerIntervalSize
+	case sizeDue:
+		trigger = model.UploadTriggerSize
+	}
+	return cfg, trigger, true
 }
 
-// report 上传当前归档，成功后删除。
-func (s *Server) report(cfg config.Upload) model.UploadResult {
+// maybeReport 同步执行一次条件检查与上报，供内部测试和需要
+// 等待结果的调用方使用。后台循环使用 maybeReportAsync。
+func (s *Server) maybeReport() {
+	cfg, trigger, ok := s.evaluateReport()
+	if !ok {
+		return
+	}
+	s.report(cfg, trigger)
+}
+
+// maybeReportAsync 检查条件并在后台异步上报，不阻塞轮询循环。
+// 已有上报任务进行时忽略本次自动触发，等任务结束后的下一次轮询再评估。
+func (s *Server) maybeReportAsync() {
+	_, trigger, ok := s.evaluateReport()
+	if !ok {
+		return
+	}
+	s.scheduleAsync(trigger)
+}
+
+// scheduleAsync 启动或排队一次后台上报。返回是否立即启动了
+// 一个新任务；已有任务进行时，自动触发会被忽略，手动触发最多
+// 排队一次，等当前任务结束后再执行。
+func (s *Server) scheduleAsync(trigger string) (started bool) {
+	s.schedMu.Lock()
+	if s.active {
+		if trigger == model.UploadTriggerManual {
+			s.pendingManual = true
+		}
+		s.schedMu.Unlock()
+		return false
+	}
+	s.active = true
+	s.schedMu.Unlock()
+	go s.runScheduled(trigger)
+	return true
+}
+
+func (s *Server) runScheduled(trigger string) {
+	for {
+		cfg := s.opts.Config().Upload
+		if trigger == model.UploadTriggerManual ||
+			(cfg.Enabled && strings.TrimSpace(cfg.URL) != "" &&
+				!(cfg.Methods != nil && len(cfg.Methods) == 0)) {
+			s.report(cfg, trigger)
+		}
+		s.schedMu.Lock()
+		if s.pendingManual {
+			s.pendingManual = false
+			trigger = model.UploadTriggerManual
+			s.schedMu.Unlock()
+			continue
+		}
+		s.active = false
+		s.schedMu.Unlock()
+		return
+	}
+}
+
+type uploadFileResult struct {
+	id         int64
+	name       string
+	size       int64
+	sentBytes  int64
+	status     string
+	ok         bool
+	message    string
+	durationMs int64
+}
+
+type uploadBatchOutcome struct {
+	batch     uploadBatch
+	res       postResult
+	postErr   error
+	removeErr error
+	at        int64
+}
+
+// report 并发上传当前归档，成功后删除。每个本地归档文件都会
+// 写入一条独立的上报行为记录：开始上报时先写入「上报中」，
+// 完成后再更新为成功或失败并记录耗时。
+func (s *Server) report(cfg config.Upload, trigger string) model.UploadResult {
 	s.reportMu.Lock()
 	defer s.reportMu.Unlock()
 
+	started := time.Now()
+	startedAt := started.UnixMilli()
 	s.mu.Lock()
-	s.lastRun = time.Now()
+	s.lastRun = started
+	s.uploading = true
+	s.uploadingFiles = 0
 	s.mu.Unlock()
+	s.publish()
 
 	files, bytes, err := s.opts.Snapshot()
 	if err != nil {
-		return s.finish(model.UploadResult{OK: false, Message: fmt.Sprintf("读取日志失败: %v", err)}, model.UploadStatus{})
+		msg := fmt.Sprintf("读取日志失败: %v", err)
+		rec := model.UploadRecord{
+			At:              startedAt,
+			Trigger:         trigger,
+			Status:          model.UploadRecordStateFailed,
+			DurationMs:      time.Now().UnixMilli() - startedAt,
+			OK:              false,
+			Files:           []model.UploadRecordFile{},
+			Message:         msg,
+			IntervalMinutes: cfg.IntervalMinutes,
+			SizeMB:          cfg.SizeMB,
+		}
+		if s.history != nil {
+			s.history.add(rec)
+		}
+		return s.finishReport(cfg,
+			model.UploadResult{OK: false, Message: msg}, model.UploadStatus{})
 	}
 	if len(files) == 0 {
+		s.mu.Lock()
+		s.uploading = false
+		s.uploadingFiles = 0
+		s.mu.Unlock()
 		s.publish()
 		return model.UploadResult{OK: true, Message: "没有待上报的日志"}
 	}
 
-	var sentFiles int
-	var sentBytes int64
-	var skippedFiles int
-	for _, batch := range makeBatches(files) {
-		res, err := s.post(batch.files, cfg)
-		if err != nil {
-			if sentFiles == 0 {
-				return s.finish(model.UploadResult{OK: false, Files: len(files), Bytes: bytes, Message: err.Error()},
-					model.UploadStatus{LastFiles: len(files), LastBytes: bytes})
+	results := make([]uploadFileResult, len(files))
+	idx := make(map[string]int, len(files))
+	for i, name := range files {
+		size := int64(0)
+		if info, err := os.Stat(name); err == nil {
+			size = info.Size()
+		}
+		idx[name] = i
+		results[i] = uploadFileResult{
+			name:   filepath.Base(name),
+			size:   size,
+			status: model.UploadRecordStateUploading,
+		}
+	}
+
+	// 开始上报即写入「上报中」记录，列表可立即看到进行中的任务。
+	initial := make([]model.UploadRecord, 0, len(results))
+	order := make([]int, 0, len(results))
+	for i := len(results) - 1; i >= 0; i-- {
+		r := results[i]
+		initial = append(initial, model.UploadRecord{
+			At:              startedAt,
+			Trigger:         trigger,
+			Status:          model.UploadRecordStateUploading,
+			OK:              false,
+			ArchiveFiles:    1,
+			ArchiveBytes:    r.size,
+			Files:           []model.UploadRecordFile{{Name: r.name, Size: r.size, Status: model.UploadRecordStateUploading}},
+			IntervalMinutes: cfg.IntervalMinutes,
+			SizeMB:          cfg.SizeMB,
+		})
+		order = append(order, i)
+	}
+	if s.history != nil {
+		ids := s.history.addMany(initial)
+		for j, id := range ids {
+			results[order[j]].id = id
+		}
+	}
+	s.mu.Lock()
+	s.uploadingFiles = len(files)
+	s.mu.Unlock()
+	s.publish()
+
+	batches := makeBatches(files)
+	outcomes := make([]uploadBatchOutcome, len(batches))
+	workers := defaultUploadWorkers
+	if len(batches) < workers {
+		workers = len(batches)
+	}
+	jobs := make(chan int, len(batches))
+	for i := range batches {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				batch := batches[i]
+				out := uploadBatchOutcome{batch: batch}
+				out.res, out.postErr = s.post(batch.files, cfg)
+				if out.postErr == nil {
+					out.removeErr = s.opts.Remove(batch.files)
+				}
+				out.at = time.Now().UnixMilli()
+				outcomes[i] = out
 			}
-			return s.finish(model.UploadResult{
-				OK:      false,
-				Files:   sentFiles,
-				Bytes:   sentBytes,
-				Message: fmt.Sprintf("已上报 %d 个文件，后续失败: %v", sentFiles, err),
-			}, model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
+		}()
+	}
+	wg.Wait()
+
+	var sentFiles, skippedFiles int
+	var sentBytes int64
+	var errs []string
+	// 按批次顺序合并结果，错误信息和统计不随并发完成顺序变化。
+	for _, out := range outcomes {
+		if out.postErr != nil {
+			errs = append(errs, out.postErr.Error())
+			for _, p := range out.batch.files {
+				i, ok := idx[p]
+				if !ok {
+					continue
+				}
+				results[i].status = model.UploadFileStateFailed
+				results[i].ok = false
+				results[i].message = out.postErr.Error()
+				results[i].durationMs = elapsedMillis(startedAt, out.at)
+			}
+			continue
 		}
-		if err := s.opts.Remove(batch.files); err != nil {
-			return s.finish(model.UploadResult{
-				OK:      false,
-				Files:   sentFiles,
-				Bytes:   sentBytes,
-				Message: fmt.Sprintf("已上报 %d 个文件，但删除本地日志失败: %v", sentFiles, err),
-			}, model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
+		if out.removeErr != nil {
+			errs = append(errs, fmt.Sprintf("删除本地日志失败: %v", out.removeErr))
 		}
-		sentFiles += res.files
-		sentBytes += res.bytes
-		skippedFiles += res.skipped
+		for _, p := range out.batch.files {
+			i, ok := idx[p]
+			if !ok {
+				continue
+			}
+			r := &results[i]
+			r.durationMs = elapsedMillis(startedAt, out.at)
+			if b, ok := out.res.sent[p]; ok && b > 0 {
+				r.status = model.UploadFileStateSent
+				r.sentBytes = b
+				r.ok = out.removeErr == nil
+				sentFiles++
+				sentBytes += b
+				if out.removeErr != nil {
+					r.message = fmt.Sprintf("已上报，但删除本地日志失败: %v", out.removeErr)
+				}
+			} else if out.res.skippedFiles[p] {
+				r.status = model.UploadFileStateFiltered
+				r.ok = out.removeErr == nil
+				skippedFiles++
+				if out.removeErr != nil {
+					r.message = fmt.Sprintf("已过滤，但删除本地日志失败: %v", out.removeErr)
+				} else {
+					r.message = "没有符合过滤条件的日志，已清理本地归档"
+				}
+			} else {
+				r.status = model.UploadFileStateFailed
+				r.ok = false
+				r.message = "未发送"
+			}
+		}
+	}
+
+	// 每个文件一条记录；按文件顺序倒序更新，列表最新在前时
+	// 同一次上报仍按归档文件名顺序展示。
+	records := make([]model.UploadRecord, 0, len(results))
+	for i := len(results) - 1; i >= 0; i-- {
+		r := results[i]
+		fileStatus := r.status
+		ok := r.ok
+		if fileStatus == "" || fileStatus == model.UploadRecordStateUploading {
+			fileStatus = model.UploadFileStateFailed
+			ok = false
+		}
+		recordStatus := model.UploadRecordStateSuccess
+		if !ok {
+			recordStatus = model.UploadRecordStateFailed
+		}
+		records = append(records, model.UploadRecord{
+			ID:              r.id,
+			At:              startedAt,
+			Trigger:         trigger,
+			Status:          recordStatus,
+			DurationMs:      r.durationMs,
+			OK:              ok,
+			SentFiles:       boolToInt(fileStatus == model.UploadFileStateSent),
+			SentBytes:       r.sentBytes,
+			ArchiveFiles:    1,
+			ArchiveBytes:    r.size,
+			Files:           []model.UploadRecordFile{{Name: r.name, Size: r.size, SentBytes: r.sentBytes, Status: fileStatus}},
+			Message:         r.message,
+			IntervalMinutes: cfg.IntervalMinutes,
+			SizeMB:          cfg.SizeMB,
+		})
+	}
+	if s.history != nil {
+		s.history.updateMany(records)
 	}
 
 	msg := ""
-	if sentFiles == 0 {
+	resOK := true
+	if len(errs) > 0 {
+		resOK = false
+		errText := summarizeErrors(errs)
+		if sentFiles > 0 {
+			msg = fmt.Sprintf("已上报 %d 个文件，但部分上报失败: %s", sentFiles, errText)
+		} else {
+			msg = errText
+		}
+	} else if sentFiles == 0 {
 		msg = fmt.Sprintf("没有符合所选请求方法的日志，已清理 %d 个本地归档", skippedFiles)
 	}
-	return s.finish(model.UploadResult{OK: true, Files: sentFiles, Bytes: sentBytes, Message: msg},
-		model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes})
+	res := model.UploadResult{OK: resOK, Files: sentFiles, Bytes: sentBytes, Message: msg}
+	st := model.UploadStatus{LastFiles: sentFiles, LastBytes: sentBytes}
+	if !resOK && sentFiles == 0 {
+		st.LastFiles = len(files)
+		st.LastBytes = bytes
+	}
+	return s.finishReport(cfg, res, st)
 }
 
-func (s *Server) finish(res model.UploadResult, st model.UploadStatus) model.UploadResult {
-	cfg := s.opts.Config().Upload
+func elapsedMillis(start, end int64) int64 {
+	if end <= start {
+		return 0
+	}
+	return end - start
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func summarizeErrors(errs []string) string {
+	if len(errs) == 0 {
+		return ""
+	}
+	if len(errs) == 1 {
+		return errs[0]
+	}
+	return fmt.Sprintf("%s（另有 %d 个错误）", errs[0], len(errs)-1)
+}
+
+func (s *Server) finishReport(cfg config.Upload, res model.UploadResult, st model.UploadStatus) model.UploadResult {
+	now := time.Now().UnixMilli()
 	s.mu.Lock()
+	s.uploading = false
+	s.uploadingFiles = 0
 	s.last = model.UploadStatus{
 		Enabled:   cfg.Enabled,
 		URL:       cfg.URL,
-		LastAt:    time.Now().UnixMilli(),
+		LastAt:    now,
 		LastOK:    res.OK,
 		LastFiles: st.LastFiles,
 		LastBytes: st.LastBytes,
@@ -237,7 +546,15 @@ func (s *Server) Status() model.UploadStatus {
 	st := model.UploadStatus{Enabled: cfg.Enabled, URL: cfg.URL}
 	s.mu.Lock()
 	last := s.last
+	lastRun := s.lastRun
+	uploading := s.uploading
+	uploadingFiles := s.uploadingFiles
 	s.mu.Unlock()
+	st.Uploading = uploading
+	st.UploadingFiles = uploadingFiles
+	if !lastRun.IsZero() && cfg.IntervalMinutes > 0 {
+		st.NextAt = lastRun.Add(time.Duration(cfg.IntervalMinutes) * time.Minute).UnixMilli()
+	}
 	if last.LastAt > 0 {
 		st.LastAt = last.LastAt
 		st.LastOK = last.LastOK
@@ -247,6 +564,9 @@ func (s *Server) Status() model.UploadStatus {
 	}
 	if s.opts.Stats != nil {
 		st.PendingFiles, st.PendingBytes = s.opts.Stats()
+	}
+	if s.history != nil {
+		st.RecordCount = s.history.count()
 	}
 	return st
 }
@@ -260,15 +580,73 @@ func (s *Server) ReportNow() model.UploadResult {
 	if cfg.Methods != nil && len(cfg.Methods) == 0 {
 		return model.UploadResult{OK: false, Message: "未选择任何要上报的请求方法"}
 	}
-	return s.report(cfg)
+	return s.report(cfg, model.UploadTriggerManual)
+}
+
+// Records 返回上报行为记录，最新在前。
+func (s *Server) Records() []model.UploadRecord {
+	if s.history == nil {
+		return []model.UploadRecord{}
+	}
+	return s.history.list()
+}
+
+// RecordsPage 返回分页后的上报行为记录，最新在前。
+func (s *Server) RecordsPage(page, pageSize int) model.UploadRecordsResult {
+	if s.history == nil {
+		return model.UploadRecordsResult{
+			OK:       true,
+			Records:  []model.UploadRecord{},
+			Page:     1,
+			PageSize: defaultHistoryPageSize,
+		}
+	}
+	hp := s.history.page(page, pageSize)
+	return model.UploadRecordsResult{
+		OK:             true,
+		Records:        hp.records,
+		Total:          hp.total,
+		Page:           hp.page,
+		PageSize:       hp.pageSize,
+		SuccessCount:   hp.success,
+		FilteredCount:  hp.filtered,
+		FailedCount:    hp.failed,
+		UploadingCount: hp.uploading,
+	}
+}
+
+// ClearRecord 清除单条上报记录，不删除本地待上报日志。
+func (s *Server) ClearRecord(id int64) (int, error) {
+	if s.history == nil {
+		return 0, nil
+	}
+	removed, err := s.history.clearOne(id)
+	if err == nil && removed > 0 {
+		s.publish()
+	}
+	return removed, err
+}
+
+// ClearRecords 清除全部上报记录，不删除本地待上报日志。
+func (s *Server) ClearRecords() (int, error) {
+	if s.history == nil {
+		return 0, nil
+	}
+	removed, err := s.history.clearAll()
+	if err == nil && removed > 0 {
+		s.publish()
+	}
+	return removed, err
 }
 
 // postResult 描述一次 POST 实际发送的内容；skipped 是过滤后
 // 没有任何符合方法记录、因而不上传的归档数。
 type postResult struct {
-	files   int
-	bytes   int64
-	skipped int
+	files        int
+	bytes        int64
+	skipped      int
+	sent         map[string]int64
+	skippedFiles map[string]bool
 }
 
 func (s *Server) post(files []string, cfg config.Upload) (postResult, error) {
@@ -276,7 +654,10 @@ func (s *Server) post(files []string, cfg config.Upload) (postResult, error) {
 	includePaths := uploadPathPatterns(cfg.IncludePaths)
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	var res postResult
+	res := postResult{
+		sent:         make(map[string]int64, len(files)),
+		skippedFiles: make(map[string]bool),
+	}
 	for _, name := range files {
 		data, err := os.ReadFile(name)
 		if err != nil {
@@ -287,6 +668,7 @@ func (s *Server) post(files []string, cfg config.Upload) (postResult, error) {
 		}
 		if len(data) == 0 {
 			res.skipped++
+			res.skippedFiles[name] = true
 			continue
 		}
 		part, err := mw.CreateFormFile("files", filepath.Base(name))
@@ -298,6 +680,7 @@ func (s *Server) post(files []string, cfg config.Upload) (postResult, error) {
 		}
 		res.files++
 		res.bytes += int64(len(data))
+		res.sent[name] = int64(len(data))
 	}
 	if res.files == 0 {
 		return res, nil

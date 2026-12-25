@@ -299,6 +299,51 @@ func TestReportRejectsEmptyMethodSelection(t *testing.T) {
 	}
 }
 
+func TestStatusReportsUploadingFiles(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		_, _ = io.WriteString(w, "success")
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	st := store.New(dir, 100, nil)
+	defer st.Close()
+	st.Add(record(t, 1))
+	st.Add(record(t, 2))
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10}
+	up := newReporter(t, st, &cfg)
+
+	done := make(chan model.UploadResult, 1)
+	go func() { done <- up.ReportNow() }()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("等待上传开始超时")
+	}
+	if got := up.Status(); !got.Uploading || got.UploadingFiles != 1 {
+		t.Fatalf("上报中状态应显示 1 个正在上报文件，实际: %+v", got)
+	}
+
+	close(release)
+	if res := <-done; !res.OK {
+		t.Fatalf("上报应成功，实际: %+v", res)
+	}
+	if got := up.Status(); got.Uploading || got.UploadingFiles != 0 {
+		t.Fatalf("上报结束后应清除正在上报状态，实际: %+v", got)
+	}
+}
+
 func TestReportKeepsFilesOnFailure(t *testing.T) {
 	_, srv := newCollector(t, http.StatusInternalServerError)
 	dir := t.TempDir()
@@ -659,5 +704,17 @@ func TestMaybeReportSkipsBelowThresholds(t *testing.T) {
 	}
 	if n, _ := st.ArchiveStats(); n != 1 {
 		t.Fatalf("日志应保留")
+	}
+}
+
+func TestStatusNextAtFollowsInterval(t *testing.T) {
+	cfg := config.Default()
+	cfg.Upload.IntervalMinutes = 5
+	up := New(Options{Config: func() config.Config { return cfg }})
+	up.lastRun = time.Now().Add(-time.Minute)
+	st := up.Status()
+	want := up.lastRun.Add(5 * time.Minute).UnixMilli()
+	if st.NextAt != want {
+		t.Fatalf("nextAt = %d, want %d", st.NextAt, want)
 	}
 }

@@ -262,6 +262,19 @@ func (r *Recorder) ExportFlows(format string) model.ExportResult {
 	return model.ExportResult{OK: true, Path: path}
 }
 
+// OpenOutputDir 在文件管理器中打开抓包日志（归档）目录，
+// 供上报日志记录弹窗查看待上报和已归档文件。
+func (r *Recorder) OpenOutputDir() model.ExportResult {
+	dir := r.app.Config().OutputDir
+	if dir == "" {
+		return model.ExportResult{OK: false, Message: "日志文件夹路径为空"}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return model.ExportResult{OK: false, Message: err.Error()}
+	}
+	return r.OpenPath(dir)
+}
+
 // OpenPath 用系统默认程序打开文件或目录。
 func (r *Recorder) OpenPath(path string) model.ExportResult {
 	if path == "" {
@@ -297,6 +310,21 @@ func (r *Recorder) UploadStatus() model.UploadStatus {
 // UploadNow 立即上报本地日志。
 func (r *Recorder) UploadNow() model.UploadResult {
 	return r.app.UploadNow()
+}
+
+// UploadRecords 返回分页后的上报行为记录。
+func (r *Recorder) UploadRecords(page, pageSize int) model.UploadRecordsResult {
+	return r.app.UploadRecords(page, pageSize)
+}
+
+// ClearUploadRecord 清除单条上报记录。
+func (r *Recorder) ClearUploadRecord(id int64) model.UploadClearResult {
+	return r.app.ClearUploadRecord(id)
+}
+
+// ClearUploadRecords 清除全部上报记录。
+func (r *Recorder) ClearUploadRecords() model.UploadClearResult {
+	return r.app.ClearUploadRecords()
 }
 
 // WebhookStatus 返回 Webhook 推送计数器。

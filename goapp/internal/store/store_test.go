@@ -7,6 +7,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,97 @@ func sample(id int64, uuid, method, url string, status int) model.Record {
 		ReqBody:     `{"a":1}`,
 		RespBody:    `{"ok":true}`,
 		ReqSize:     7, RespSize: 11,
+	}
+}
+
+var archiveNamePattern = regexp.MustCompile(`^ec-(\d{4}-\d{2}-\d{2})-([0-9a-f]{8})-(\d+)\.jsonl$`)
+
+// archiveFilesForDay 返回指定日期按时间戳升序排列的归档路径。
+func archiveFilesForDay(t *testing.T, dir, day string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type item struct {
+		path string
+		ts   int64
+	}
+	var items []item
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		m := archiveNamePattern.FindStringSubmatch(e.Name())
+		if m == nil || m[1] != day {
+			continue
+		}
+		var ts int64
+		for _, r := range m[3] {
+			ts = ts*10 + int64(r-'0')
+		}
+		items = append(items, item{path: filepath.Join(dir, e.Name()), ts: ts})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].ts < items[j].ts })
+	files := make([]string, len(items))
+	for i, it := range items {
+		files[i] = it.path
+	}
+	return files
+}
+
+func parseArchiveName(t *testing.T, path string) (day, uid, ts string) {
+	t.Helper()
+	m := archiveNamePattern.FindStringSubmatch(filepath.Base(path))
+	if m == nil {
+		t.Fatalf("归档文件名不符合 ec-date-uid-timestamp.jsonl: %s", filepath.Base(path))
+	}
+	return m[1], m[2], m[3]
+}
+
+func TestArchiveNameUsesDeviceUIDAndTimestamp(t *testing.T) {
+	uid := deviceUID()
+	if len(uid) != 8 {
+		t.Fatalf("设备 uid 长度应为 8，实际 %q", uid)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{8}$`).MatchString(uid) {
+		t.Fatalf("设备 uid 应为 8 位十六进制: %q", uid)
+	}
+	if again := deviceUID(); again != uid {
+		t.Fatalf("同一设备 uid 应稳定: %q != %q", again, uid)
+	}
+	if uidFromFingerprint("device-a") != uidFromFingerprint(" device-a ") {
+		t.Fatalf("设备指纹应忽略首尾空白")
+	}
+	if uidFromFingerprint("device-a") == uidFromFingerprint("device-b") {
+		t.Fatalf("不同设备指纹应生成不同 uid")
+	}
+	if got, want := archiveName("2026-12-25", "a1b2c3d4", 1766630400123),
+		"ec-2026-12-25-a1b2c3d4-1766630400123.jsonl"; got != want {
+		t.Fatalf("归档文件名 = %q，期望 %q", got, want)
+	}
+}
+
+func TestArchiveReusesPartialFileAfterClose(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, 10, nil)
+	s.Add(sample(0, "", "GET", "https://api.example.com/a", 200))
+	if _, _, err := s.SnapshotArchives(); err != nil {
+		t.Fatal(err)
+	}
+	s.Add(sample(0, "", "GET", "https://api.example.com/b", 200))
+	s.Close()
+
+	files := archiveFilesForDay(t, dir, time.Now().UTC().Format("2006-01-02"))
+	if len(files) != 1 {
+		t.Fatalf("关闭再写入应继续使用未满的归档，实际 %v", files)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(string(data), "\n"); lines != 2 {
+		t.Fatalf("应写入 2 条记录，实际 %d 条", lines)
 	}
 }
 
@@ -104,9 +197,21 @@ func TestArchiveRotatesAt5MiB(t *testing.T) {
 	s.Close()
 
 	day := time.Now().UTC().Format("2006-01-02")
-	first := filepath.Join(dir, "ec-"+day+".jsonl")
-	second := filepath.Join(dir, "ec-"+day+"-1.jsonl")
+	rotated := archiveFilesForDay(t, dir, day)
+	if len(rotated) != 2 {
+		t.Fatalf("5 MiB 后应轮转为 2 个归档，实际 %d 个: %v", len(rotated), rotated)
+	}
+	_, uidA, tsA := parseArchiveName(t, rotated[0])
+	_, uidB, tsB := parseArchiveName(t, rotated[1])
+	if len(uidA) != 8 || uidA != uidB {
+		t.Fatalf("同设备归档 uid 应一致且为 8 位，实际 %q / %q", uidA, uidB)
+	}
+	if tsA == tsB {
+		t.Fatalf("轮转文件应有不同时间戳，实际均为 %s", tsA)
+	}
 
+	first := rotated[0]
+	second := rotated[1]
 	info, err := os.Stat(first)
 	if err != nil {
 		t.Fatalf("第一个归档不存在: %v", err)
@@ -151,7 +256,12 @@ func TestWebSocketUpsert(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 
-	f, err := os.Open(filepath.Join(dir, "ec-"+time.Now().UTC().Format("2006-01-02")+".jsonl"))
+	day := time.Now().UTC().Format("2006-01-02")
+	files := archiveFilesForDay(t, dir, day)
+	if len(files) != 1 {
+		t.Fatalf("应有 1 个归档，实际 %v", files)
+	}
+	f, err := os.Open(files[0])
 	if err != nil {
 		t.Fatalf("archive: %v", err)
 	}

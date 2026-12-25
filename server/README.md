@@ -1,7 +1,7 @@
 # Httplog 上报服务
 
 接收 Httplog「设置 → 日志上报」发出的归档文件。客户端把待上报的
-`ec-YYYY-MM-DD.jsonl` 放在一个 `multipart/form-data` 请求里，本服务校验
+`ec-YYYY-MM-DD-<uid>-<timestamp>.jsonl` 放在一个 `multipart/form-data` 请求里，本服务校验
 Bearer token 后逐个落盘，返回 `success`，客户端才会删除本地日志。
 
 - 单文件程序，只依赖 `gopkg.in/yaml.v3`
@@ -86,7 +86,7 @@ POST /record/upload
 Authorization: Bearer <token>
 Content-Type: multipart/form-data
 
-files=@ec-2026-11-28.jsonl
+files=@ec-2026-11-28-a1b2c3d4-1764298707000.jsonl
 ```
 
 字段名建议用 `files`，但服务会接收所有带文件名的 part；不带文件名的普通

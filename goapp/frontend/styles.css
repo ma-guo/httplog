@@ -419,6 +419,158 @@ pre.body {
 }
 .status-line.err { border-color: #5a2b33; color: #ffc9ce; }
 
+/* 上报条件与日志列表 */
+.upload-live {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 2px 0 12px;
+}
+.upload-metrics {
+  flex: 1 1 380px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+}
+.upload-metric {
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 0; padding: 9px 12px;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px;
+}
+.upload-metric .metric-label {
+  font-size: 11px; color: var(--fg-faint);
+  letter-spacing: .3px;
+}
+.upload-metric .metric-value {
+  font-family: var(--mono); font-size: 18px; font-weight: 650;
+  line-height: 1.25; color: var(--fg);
+}
+.upload-metric .metric-sub {
+  font-size: 11px; color: var(--fg-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.upload-metric.hot .metric-value { color: var(--amber); }
+.upload-live .upload-logs-entry {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 58px; padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(76, 141, 255, .35);
+  background: linear-gradient(145deg, rgba(76, 141, 255, .16), rgba(123, 92, 255, .08));
+  color: var(--fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 4px 14px rgba(0, 0, 0, .18);
+  cursor: pointer;
+  transition: border-color .15s, background .15s, transform .15s, box-shadow .15s;
+  white-space: nowrap;
+}
+.upload-live .upload-logs-entry:hover {
+  border-color: rgba(76, 141, 255, .7);
+  background: linear-gradient(145deg, rgba(76, 141, 255, .26), rgba(123, 92, 255, .14));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 6px 18px rgba(24, 52, 110, .4);
+}
+.upload-live .upload-logs-entry:active { transform: translateY(1px); }
+.upload-live .upload-logs-entry:focus-visible { outline: 2px solid rgba(76, 141, 255, .75); outline-offset: 2px; }
+.upload-logs-icon {
+  display: grid; place-items: center;
+  width: 30px; height: 30px; flex: 0 0 auto;
+  border-radius: 8px;
+  background: rgba(76, 141, 255, .18);
+  color: #9fc2ff;
+}
+.upload-logs-icon svg { display: block; }
+.upload-logs-text {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  line-height: 1.2; text-align: left;
+}
+.upload-logs-label { font-size: 12.5px; font-weight: 650; color: var(--fg); letter-spacing: .1px; }
+.upload-logs-sub { font-size: 10.5px; color: var(--fg-faint); }
+.upload-logs-count {
+  display: inline-grid; place-items: center;
+  min-width: 22px; height: 22px; padding: 0 6px; margin-left: 2px;
+  border-radius: 999px;
+  background: var(--accent); color: #fff;
+  font-family: var(--mono); font-size: 11px; font-weight: 650;
+  box-shadow: 0 2px 8px rgba(76, 141, 255, .35);
+}
+
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 45;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(6, 9, 14, .62);
+}
+.modal-card {
+  display: flex; flex-direction: column;
+  width: min(960px, 100%); max-height: min(82vh, 720px);
+  background: var(--bg-1); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 18px 60px rgba(0, 0, 0, .55);
+  overflow: hidden;
+}
+.modal-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 15px 18px 12px; border-bottom: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+.modal-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.modal-head .hint { margin: 4px 0 0; }
+.modal-body {
+  flex: 1; min-height: 140px; overflow: auto;
+  padding: 0 18px 10px;
+}
+.modal-loading, .modal-empty {
+  padding: 28px 2px;
+  color: var(--fg-faint); font-size: 12px; text-align: center;
+}
+.modal-foot {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 11px 18px; border-top: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+.modal-foot .modal-foot-left { margin-right: auto; }
+.upload-logs-pager {
+  display: flex; align-items: center; gap: 6px;
+}
+.upload-logs-pager .pager-info {
+  min-width: 148px; text-align: center;
+  font-family: var(--mono); font-size: 11px; color: var(--fg-faint);
+  white-space: nowrap;
+}
+.upload-record-table { width: 100%; table-layout: auto; font-size: 12px; }
+.upload-record-table thead th {
+  position: static; padding: 9px 8px; background: var(--bg-2);
+}
+.upload-record-table tbody td {
+  padding: 9px 8px; vertical-align: top;
+  white-space: nowrap; overflow: visible; text-overflow: clip;
+}
+.upload-record-table tbody tr { cursor: default; }
+.upload-record-table tbody tr:hover { background: transparent; }
+.upload-record-table .record-time { width: 148px; }
+.upload-record-table .record-trigger { width: 128px; }
+.upload-record-table .record-files { white-space: normal; min-width: 190px; }
+.upload-record-table .record-size { width: 138px; text-align: right; }
+.upload-record-table .record-result { width: 78px; white-space: normal; }
+.upload-record-table .record-duration { width: 72px; text-align: right; }
+.upload-record-table .col-action { width: 66px; text-align: right; }
+.upload-record-table .file-name { font-family: var(--mono); font-size: 11px; word-break: break-all; }
+.upload-record-files { display: flex; flex-direction: column; gap: 5px; }
+.upload-record-file { display: flex; flex-direction: column; gap: 1px; }
+.upload-record-file .file-meta { font-size: 10.5px; color: var(--fg-faint); }
+.trigger-label { font-size: 11.5px; font-weight: 600; color: var(--fg); }
+.trigger-detail { margin-top: 2px; font-size: 10.5px; color: var(--fg-faint); line-height: 1.45; white-space: normal; }
+.record-size .cell-sub { margin-top: 2px; font-size: 10.5px; color: var(--fg-faint); white-space: normal; }
+.record-result-badge {
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 0 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 650;
+}
+.record-result-badge.ok { background: rgba(73, 184, 130, .16); color: #8ee3b8; }
+.record-result-badge.err { background: rgba(226, 92, 108, .16); color: #ffb3bd; }
+.record-result-badge.pending { background: rgba(240, 190, 90, .16); color: #ffd58a; }
+.record-message {
+  margin-top: 4px; font-size: 10.5px; line-height: 1.45;
+  color: var(--fg-faint); white-space: normal; word-break: break-word;
+}
+.upload-log-hint { margin: 10px 2px 0; }
+@media (max-width: 760px) {
+  .upload-metrics { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* 上报数据说明 */
 .format-note {
   margin-top: 16px; padding-top: 12px;

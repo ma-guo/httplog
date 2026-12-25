@@ -253,42 +253,81 @@ func (s *Store) writeLocked(rec model.Record) {
 	s.fileSize += int64(len(data) + 1)
 }
 
-// openArchiveLocked 打开当天第一个仍有空间的归档，
-// 向已有文件追加；当前文件达到 maxArchiveBytes 时，
-// 创建 ec-<day>.jsonl / ec-<day>-1.jsonl / …
+// openArchiveLocked 打开当天仍有空间的归档并向其追加。归档名为
+// ec-<day>-<uid>-<timestamp>.jsonl，其中 uid 是设备指纹派生的
+// 8 位标识，timestamp 是创建文件时的 Unix 毫秒时间戳。
+// 当前文件达到 maxArchiveBytes 时，会创建新的时间戳文件。
 func (s *Store) openArchiveLocked(day string) {
 	s.closeLocked()
 	if err := os.MkdirAll(s.outputDir, 0o755); err != nil {
 		return
 	}
-	base := "ec-" + day
-	for i := 0; i < 10000; i++ {
-		name := base + ".jsonl"
-		if i > 0 {
-			name = fmt.Sprintf("%s-%d.jsonl", base, i)
-		}
-		path := filepath.Join(s.outputDir, name)
-		info, err := os.Stat(path)
-		if err != nil && !os.IsNotExist(err) {
-			return
-		}
-		var size int64
-		if err == nil {
-			if info.IsDir() || info.Size() >= maxArchiveBytes {
+	uid := deviceUID()
+	prefix := fmt.Sprintf("ec-%s-%s-", day, uid)
+
+	// 快照或重启后继续写入当天最新且未满的归档，避免每次
+	// 关闭文件都产生新文件。
+	var (
+		resumeName string
+		resumeSize int64
+	)
+	if entries, err := os.ReadDir(s.outputDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
 				continue
 			}
-			size = info.Size()
+			name := e.Name()
+			if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".jsonl") {
+				continue
+			}
+			ts := strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".jsonl")
+			if _, err := strconv.ParseInt(ts, 10, 64); err != nil {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil || info.Size() >= maxArchiveBytes {
+				continue
+			}
+			if name > resumeName {
+				resumeName = name
+				resumeSize = info.Size()
+			}
 		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	}
+	if resumeName != "" {
+		f, err := os.OpenFile(filepath.Join(s.outputDir, resumeName),
+			os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err == nil {
+			s.file = f
+			s.writer = bufio.NewWriterSize(f, 64*1024)
+			s.fileDate = day
+			s.fileSize = resumeSize
+			return
+		}
+	}
+
+	ts := time.Now().UnixMilli()
+	for i := int64(0); i < 10000; i++ {
+		name := archiveName(day, uid, ts+i)
+		path := filepath.Join(s.outputDir, name)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
+			if os.IsExist(err) {
+				continue
+			}
 			return
 		}
 		s.file = f
 		s.writer = bufio.NewWriterSize(f, 64*1024)
 		s.fileDate = day
-		s.fileSize = size
+		s.fileSize = 0
 		return
 	}
+}
+
+// archiveName 返回 ec-<day>-<uid>-<timestamp>.jsonl 形式的归档文件名。
+func archiveName(day, uid string, timestamp int64) string {
+	return fmt.Sprintf("ec-%s-%s-%d.jsonl", day, uid, timestamp)
 }
 
 func (s *Store) closeLocked() {
