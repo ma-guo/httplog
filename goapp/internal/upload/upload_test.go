@@ -241,6 +241,82 @@ func TestReportFiltersByIncludePaths(t *testing.T) {
 	}
 }
 
+func TestReportDeduplicatesGETWithinEachArchive(t *testing.T) {
+	c, srv := newCollector(t, http.StatusOK)
+	dir := t.TempDir()
+	st := store.New(dir, 100, nil)
+	defer st.Close()
+	writeArchiveFile(t, dir, "ec-2026-01-01.jsonl",
+		methodRecord("GET", "/list?page=1&size=20", 1),
+		methodRecord("GET", "/list?page=1&size=20", 2),
+		methodRecord("GET", "/list?page=2&size=20", 3),
+		methodRecord("POST", "/list?page=1&size=20", 4),
+		methodRecord("get", "/list?page=1&size=20", 5),
+	)
+	writeArchiveFile(t, dir, "ec-2026-01-01-2.jsonl",
+		methodRecord("GET", "/list?page=1&size=20", 6),
+	)
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{
+		Enabled: true, URL: srv.URL, IntervalMinutes: 5, SizeMB: 10,
+	}
+	up := newReporter(t, st, &cfg)
+
+	res := up.ReportNow()
+	if !res.OK || res.Files != 2 {
+		t.Fatalf("上报结果 = %+v", res)
+	}
+	if len(c.files) != 2 {
+		t.Fatalf("应上传 2 份归档，实际 %d", len(c.files))
+	}
+	first := archiveLineSummaries(t, c.files["ec-2026-01-01.jsonl"])
+	wantFirst := []string{
+		"GET /list?page=1&size=20",
+		"GET /list?page=2&size=20",
+		"POST /list?page=1&size=20",
+	}
+	if strings.Join(first, "|") != strings.Join(wantFirst, "|") {
+		t.Fatalf("第一份归档 = %v，期望 %v", first, wantFirst)
+	}
+	second := archiveLineSummaries(t, c.files["ec-2026-01-01-2.jsonl"])
+	if len(second) != 1 || second[0] != "GET /list?page=1&size=20" {
+		t.Fatalf("第二份归档应独立保留同 URL 的 GET，实际 %v", second)
+	}
+}
+
+func archiveLineSummaries(t *testing.T, body string) []string {
+	t.Helper()
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(body), "\n") {
+		if line == "" {
+			continue
+		}
+		var meta struct {
+			Method string `json:"method"`
+			Path   string `json:"path"`
+		}
+		if err := json.Unmarshal([]byte(line), &meta); err != nil {
+			t.Fatalf("解析上传行失败: %v (%q)", err, line)
+		}
+		out = append(out, meta.Method+" "+meta.Path)
+	}
+	return out
+}
+
+func TestFilterArchiveLinesKeepsUnparseableWithoutFilter(t *testing.T) {
+	data := []byte("legacy-line\n" +
+		`{"method":"GET","url":"https://example.com/a?x=1"}` + "\n" +
+		`{"method":"GET","url":"https://example.com/a?x=1"}` + "\n")
+	got := string(filterArchiveLines(data, nil, nil))
+	if !strings.Contains(got, "legacy-line") {
+		t.Fatalf("未配置筛选时应保留无法解析的行: %q", got)
+	}
+	if strings.Count(got, "https://example.com/a?x=1") != 1 {
+		t.Fatalf("重复 GET 应只保留一次: %q", got)
+	}
+}
+
 func TestReportSkipsArchiveWithNoSelectedMethods(t *testing.T) {
 	c, srv := newCollector(t, http.StatusOK)
 	dir := t.TempDir()
@@ -658,6 +734,215 @@ func TestMaybeReportTriggersByInterval(t *testing.T) {
 	}
 	if n, _ := st.ArchiveStats(); n != 0 {
 		t.Fatalf("上报成功后应删除日志")
+	}
+}
+
+func TestMaybeReportWritesRecordWhenEmptyAtInterval(t *testing.T) {
+	c, srv := newCollector(t, http.StatusOK)
+	dir := t.TempDir()
+	st := store.New(dir, 10, nil)
+	defer st.Close()
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{Enabled: true, URL: srv.URL, IntervalMinutes: 1, SizeMB: 1024}
+	up := newReporter(t, st, &cfg)
+	up.lastRun = time.Now().Add(-2 * time.Minute)
+	up.maybeReport()
+
+	if c.calls != 0 {
+		t.Fatalf("没有可上报内容时不应发请求，实际调用 %d 次", c.calls)
+	}
+	recs := up.Records()
+	if len(recs) != 1 {
+		t.Fatalf("倒计时到点即使没有日志也应写 1 条上报记录，实际 %d 条: %+v", len(recs), recs)
+	}
+	rec := recs[0]
+	if rec.Trigger != model.UploadTriggerInterval || !rec.OK ||
+		rec.Status != model.UploadRecordStateSuccess ||
+		rec.ArchiveFiles != 0 || len(rec.Files) != 0 ||
+		!strings.Contains(rec.Message, "没有待上报的日志") {
+		t.Fatalf("空日志上报记录异常: %+v", rec)
+	}
+	if st := up.Status(); st.NextAt <= time.Now().UnixMilli() {
+		t.Fatalf("空日志记录后应重置下次倒计时，实际 nextAt=%d", st.NextAt)
+	}
+
+	// 倒计时尚未再次到期时不应重复写记录。
+	up.maybeReport()
+	if got := len(up.Records()); got != 1 {
+		t.Fatalf("倒计时未到期不应重复写记录，实际 %d 条", got)
+	}
+}
+
+func TestUploadFailureRetriesEvery10SecondsUpToMax(t *testing.T) {
+	c, srv := newCollector(t, http.StatusInternalServerError)
+	dir := t.TempDir()
+	path := writeArchiveFile(t, dir, "ec-2026-01-01.jsonl", methodRecord("GET", "/a", 1))
+
+	cfg := config.Default()
+	cfg.Upload = config.Upload{Enabled: true, URL: srv.URL, IntervalMinutes: 1, SizeMB: 1024}
+	removed := false
+	up := New(Options{
+		Config: func() config.Config { return cfg },
+		Snapshot: func() ([]string, int64, error) {
+			if removed {
+				return nil, 0, nil
+			}
+			return []string{path}, 100, nil
+		},
+		Stats: func() (int, int64) {
+			if removed {
+				return 0, 0
+			}
+			return 1, 100
+		},
+		Remove: func([]string) error {
+			removed = true
+			return nil
+		},
+	})
+	up.lastRun = time.Now().Add(-2 * time.Minute)
+	up.maybeReport()
+
+	if c.calls != 1 {
+		t.Fatalf("首次上报应调用 1 次，实际 %d 次", c.calls)
+	}
+	up.mu.Lock()
+	retryAt := up.retryAt
+	retryCount := up.retryCount
+	up.mu.Unlock()
+	if retryCount != 1 || retryAt.IsZero() {
+		t.Fatalf("失败后应安排第 1 次重试，实际 count=%d at=%v", retryCount, retryAt)
+	}
+	if d := time.Until(retryAt); d < uploadRetryDelay-time.Second || d > uploadRetryDelay+time.Second {
+		t.Fatalf("重试间隔应约为 %s，实际 %s", uploadRetryDelay, d)
+	}
+	// 10 秒未到不应重试。
+	up.maybeReport()
+	if c.calls != 1 {
+		t.Fatalf("重试时间未到不应再次上报，实际 %d 次", c.calls)
+	}
+
+	for retry := 1; retry <= maxUploadRetries; retry++ {
+		up.mu.Lock()
+		up.retryAt = time.Now().Add(-time.Second)
+		up.mu.Unlock()
+		up.maybeReport()
+		want := 1 + retry
+		if c.calls != want {
+			t.Fatalf("第 %d 次重试后请求次数 = %d，期望 %d", retry, c.calls, want)
+		}
+	}
+
+	recs := up.Records()
+	if len(recs) != 1+maxUploadRetries {
+		t.Fatalf("上报记录应为 1 次首次 + %d 次重试，实际 %d 条", maxUploadRetries, len(recs))
+	}
+	for i := 0; i < len(recs)-1; i++ {
+		if recs[i].Trigger != model.UploadTriggerRetry || recs[i].OK {
+			t.Fatalf("重试记录异常: %+v", recs[i])
+		}
+	}
+	if last := recs[len(recs)-1]; last.Trigger != model.UploadTriggerInterval || last.OK {
+		t.Fatalf("首次失败记录异常: %+v", last)
+	}
+
+	up.mu.Lock()
+	retryAt = up.retryAt
+	retryCount = up.retryCount
+	blocked := up.retryBlocked
+	up.mu.Unlock()
+	if retryCount != maxUploadRetries || !retryAt.IsZero() || !blocked {
+		t.Fatalf("重试耗尽后状态异常: count=%d at=%v blocked=%v", retryCount, retryAt, blocked)
+	}
+	// 重试耗尽后，即使达到大小阈值也不应继续每 15 秒触发。
+	up.opts.Stats = func() (int, int64) { return 1, 1 << 30 }
+	up.maybeReport()
+	if c.calls != 1+maxUploadRetries {
+		t.Fatalf("重试耗尽后不应继续自动触发，实际 %d 次", c.calls)
+	}
+
+	// 下一个正常时间周期重新开始一轮新的重试。
+	up.opts.Stats = func() (int, int64) { return 1, 100 }
+	up.lastRun = time.Now().Add(-2 * time.Minute)
+	up.maybeReport()
+	if c.calls != 2+maxUploadRetries {
+		t.Fatalf("新时间周期应重新尝试上报，实际 %d 次", c.calls)
+	}
+	up.mu.Lock()
+	retryCount = up.retryCount
+	blocked = up.retryBlocked
+	up.mu.Unlock()
+	if retryCount != 1 || blocked {
+		t.Fatalf("新时间周期应重置重试状态，实际 count=%d blocked=%v", retryCount, blocked)
+	}
+}
+
+func TestUploadRetryResetsAfterSuccess(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = io.Copy(io.Discard, r.Body)
+		if calls == 1 {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, "success")
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	path := writeArchiveFile(t, dir, "ec-2026-01-01.jsonl", methodRecord("GET", "/a", 1))
+	cfg := config.Default()
+	cfg.Upload = config.Upload{Enabled: true, URL: srv.URL, IntervalMinutes: 1, SizeMB: 1024}
+	removed := false
+	up := New(Options{
+		Config: func() config.Config { return cfg },
+		Snapshot: func() ([]string, int64, error) {
+			if removed {
+				return nil, 0, nil
+			}
+			return []string{path}, 100, nil
+		},
+		Stats: func() (int, int64) {
+			if removed {
+				return 0, 0
+			}
+			return 1, 100
+		},
+		Remove: func([]string) error {
+			removed = true
+			return nil
+		},
+	})
+	up.lastRun = time.Now().Add(-2 * time.Minute)
+	up.maybeReport()
+	if calls != 1 {
+		t.Fatalf("首次上报应失败并调用 1 次，实际 %d 次", calls)
+	}
+
+	up.mu.Lock()
+	up.retryAt = time.Now().Add(-time.Second)
+	up.mu.Unlock()
+	up.maybeReport()
+	if calls != 2 {
+		t.Fatalf("到期重试应再调用 1 次，实际 %d 次", calls)
+	}
+	if !removed {
+		t.Fatal("重试成功后应删除本地日志")
+	}
+	up.mu.Lock()
+	retryCount := up.retryCount
+	retryAt := up.retryAt
+	blocked := up.retryBlocked
+	up.mu.Unlock()
+	if retryCount != 0 || !retryAt.IsZero() || blocked {
+		t.Fatalf("成功后应清空重试状态，实际 count=%d at=%v blocked=%v", retryCount, retryAt, blocked)
+	}
+	recs := up.Records()
+	if len(recs) != 2 || recs[0].Trigger != model.UploadTriggerRetry || !recs[0].OK ||
+		recs[1].Trigger != model.UploadTriggerInterval || recs[1].OK {
+		t.Fatalf("失败与重试记录异常: %+v", recs)
 	}
 }
 

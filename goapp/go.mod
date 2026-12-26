@@ -5,12 +5,14 @@ go 1.27.3
 require (
 	github.com/egoist/mygo v0.10.0
 	github.com/gorilla/websocket v1.5.3
-	github.com/lqqyt2423/go-mitmproxy v1.9.5
+	github.com/lqqyt2423/go-mitmproxy v1.9.6
 	github.com/sirupsen/logrus v1.9.4
 	golang.org/x/sys v0.49.0
 	golang.org/x/text v0.43.0
 	gopkg.in/yaml.v3 v3.0.1
 )
+
+replace github.com/lqqyt2423/go-mitmproxy => ./third_party/go-mitmproxy
 
 require (
 	github.com/andybalholm/brotli v1.2.1 // indirect

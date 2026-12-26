@@ -40,7 +40,11 @@ const (
 	maxBatchBytes = 8 << 20 // 8 MiB
 	// defaultUploadWorkers 是一次上报中并发的 HTTP POST 数量。
 	defaultUploadWorkers = 4
-	userAgent            = "httplog/0.1.4"
+	// uploadRetryDelay 是上报失败后再次尝试的间隔。
+	uploadRetryDelay = 10 * time.Second
+	// maxUploadRetries 是一次失败后最多自动重试的次数（不含首次上报）。
+	maxUploadRetries = 10
+	userAgent        = "httplog/0.1.4"
 )
 
 // Options 把上报器接到抓包存储。
@@ -71,6 +75,9 @@ type Server struct {
 	started        bool
 	uploading      bool
 	uploadingFiles int
+	retryCount     int
+	retryAt        time.Time
+	retryBlocked   bool
 
 	reportMu sync.Mutex
 
@@ -130,43 +137,119 @@ func (s *Server) Kick() {
 }
 
 func (s *Server) loop() {
-	ticker := time.NewTicker(tickInterval)
-	defer ticker.Stop()
 	for {
+		wait := tickInterval
+		if at := s.retryAtTime(); !at.IsZero() {
+			if d := time.Until(at); d < wait {
+				if d < 0 {
+					if s.scheduleActive() {
+						d = tickInterval
+					} else {
+						d = 0
+					}
+				}
+				wait = d
+			}
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-s.stop:
+			timer.Stop()
 			return
 		case <-s.kick:
-		case <-ticker.C:
+			timer.Stop()
+		case <-timer.C:
 		}
 		s.maybeReportAsync()
 	}
 }
 
+func (s *Server) retryAtTime() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.retryAt
+}
+
+func (s *Server) scheduleActive() bool {
+	s.schedMu.Lock()
+	defer s.schedMu.Unlock()
+	return s.active
+}
+
+func (s *Server) clearRetryState() {
+	s.mu.Lock()
+	s.retryCount = 0
+	s.retryAt = time.Time{}
+	s.retryBlocked = false
+	s.mu.Unlock()
+}
+
+// handleReportOutcome 根据本次上报结果维护失败重试状态：失败后
+// 每 10 秒重试一次，最多重试 maxUploadRetries 次；成功或新的
+// 正常触发会重置重试计数。
+func (s *Server) handleReportOutcome(ok bool) {
+	s.mu.Lock()
+	if ok {
+		s.retryCount = 0
+		s.retryAt = time.Time{}
+		s.retryBlocked = false
+		s.mu.Unlock()
+		return
+	}
+	if s.retryCount < maxUploadRetries {
+		s.retryCount++
+		s.retryAt = time.Now().Add(uploadRetryDelay)
+	} else {
+		// 连续重试耗尽：清除待重试时间并阻止大小阈值继续触发，
+		// 等下一个正常时间周期或手动上报再开启新的尝试。
+		s.retryAt = time.Time{}
+		s.retryBlocked = true
+	}
+	s.mu.Unlock()
+	s.Kick()
+}
+
 // evaluateReport 检查定时/大小阈值条件；满足时返回当前配置和触发原因。
 func (s *Server) evaluateReport() (config.Upload, string, bool) {
 	cfg := s.opts.Config().Upload
-	if !cfg.Enabled || strings.TrimSpace(cfg.URL) == "" {
-		return cfg, "", false
-	}
-	if cfg.Methods != nil && len(cfg.Methods) == 0 {
+	if !cfg.Enabled || strings.TrimSpace(cfg.URL) == "" ||
+		(cfg.Methods != nil && len(cfg.Methods) == 0) {
+		s.clearRetryState()
 		return cfg, "", false
 	}
 	if s.opts.Stats == nil || s.opts.Snapshot == nil {
 		return cfg, "", false
 	}
 	files, bytes := s.opts.Stats()
-	if files == 0 {
-		return cfg, "", false
-	}
+	now := time.Now()
 	s.mu.Lock()
 	lastRun := s.lastRun
+	retryAt := s.retryAt
+	retryBlocked := s.retryBlocked
 	s.mu.Unlock()
+
+	if !retryAt.IsZero() {
+		if now.Before(retryAt) {
+			return cfg, "", false
+		}
+		if files == 0 {
+			// 待重试的日志已不存在，结束本次重试序列。
+			s.clearRetryState()
+			return cfg, "", false
+		}
+		return cfg, model.UploadTriggerRetry, true
+	}
 
 	interval := time.Duration(cfg.IntervalMinutes) * time.Minute
 	sizeLimit := int64(cfg.SizeMB) << 20
-	timeDue := time.Since(lastRun) >= interval
-	sizeDue := bytes >= sizeLimit
+	// 定时到点即使没有任何归档也要触发一次，由 report 写入一条
+	// “没有待上报的日志”的上报记录并重置倒计时。
+	timeDue := interval > 0 && now.Sub(lastRun) >= interval
+	sizeDue := files > 0 && bytes >= sizeLimit
+	if retryBlocked && !timeDue {
+		// 重试耗尽后不再按大小阈值每 15 秒重复触发。
+		return cfg, "", false
+	}
 	if !timeDue && !sizeDue {
 		return cfg, "", false
 	}
@@ -225,6 +308,9 @@ func (s *Server) runScheduled(trigger string) {
 			(cfg.Enabled && strings.TrimSpace(cfg.URL) != "" &&
 				!(cfg.Methods != nil && len(cfg.Methods) == 0)) {
 			s.report(cfg, trigger)
+		} else if trigger == model.UploadTriggerRetry {
+			// 配置在重试排队期间被关闭或清空，结束本次重试序列。
+			s.clearRetryState()
 		}
 		s.schedMu.Lock()
 		if s.pendingManual {
@@ -261,17 +347,24 @@ type uploadBatchOutcome struct {
 // report 并发上传当前归档，成功后删除。每个本地归档文件都会
 // 写入一条独立的上报行为记录：开始上报时先写入「上报中」，
 // 完成后再更新为成功或失败并记录耗时。
-func (s *Server) report(cfg config.Upload, trigger string) model.UploadResult {
+func (s *Server) report(cfg config.Upload, trigger string) (result model.UploadResult) {
 	s.reportMu.Lock()
 	defer s.reportMu.Unlock()
 
 	started := time.Now()
 	startedAt := started.UnixMilli()
 	s.mu.Lock()
+	if trigger != model.UploadTriggerRetry {
+		// 新的正常触发或手动上报开启一轮新的失败重试序列。
+		s.retryCount = 0
+		s.retryAt = time.Time{}
+		s.retryBlocked = false
+	}
 	s.lastRun = started
 	s.uploading = true
 	s.uploadingFiles = 0
 	s.mu.Unlock()
+	defer func() { s.handleReportOutcome(result.OK) }()
 	s.publish()
 
 	files, bytes, err := s.opts.Snapshot()
@@ -295,12 +388,23 @@ func (s *Server) report(cfg config.Upload, trigger string) model.UploadResult {
 			model.UploadResult{OK: false, Message: msg}, model.UploadStatus{})
 	}
 	if len(files) == 0 {
-		s.mu.Lock()
-		s.uploading = false
-		s.uploadingFiles = 0
-		s.mu.Unlock()
-		s.publish()
-		return model.UploadResult{OK: true, Message: "没有待上报的日志"}
+		// 时间倒计时到点但没有可上报内容时同样写一条上报记录，
+		// 让用户能看到本次定时检查的结果。
+		if s.history != nil {
+			s.history.add(model.UploadRecord{
+				At:              startedAt,
+				Trigger:         trigger,
+				Status:          model.UploadRecordStateSuccess,
+				DurationMs:      time.Now().UnixMilli() - startedAt,
+				OK:              true,
+				Files:           []model.UploadRecordFile{},
+				Message:         "没有待上报的日志",
+				IntervalMinutes: cfg.IntervalMinutes,
+				SizeMB:          cfg.SizeMB,
+			})
+		}
+		return s.finishReport(cfg,
+			model.UploadResult{OK: true, Message: "没有待上报的日志"}, model.UploadStatus{})
 	}
 
 	results := make([]uploadFileResult, len(files))
@@ -663,9 +767,9 @@ func (s *Server) post(files []string, cfg config.Upload) (postResult, error) {
 		if err != nil {
 			return res, fmt.Errorf("读取 %s 失败: %w", filepath.Base(name), err)
 		}
-		if allowed != nil || len(includePaths) > 0 {
-			data = filterArchiveLines(data, allowed, includePaths)
-		}
+		// 过滤与去重始终在本地归档上传前执行：不仅按配置筛选方法与路径，
+		// 还会去掉同一归档内重复的 GET（URL 与查询参数相同）。
+		data = filterArchiveLines(data, allowed, includePaths)
 		if len(data) == 0 {
 			res.skipped++
 			res.skippedFiles[name] = true
@@ -748,9 +852,13 @@ func uploadPathPatterns(paths []string) []string {
 
 // filterArchiveLines 只保留 method 在 allowed 中（allowed 为 nil
 // 表示不限制方法）且路径包含 includePaths 任一项（为空表示不限制
-// 路径）的 JSONL 行；无法解析或未命中的行会被丢弃，确保它们不
-// 离开本机。
+// 路径）的 JSONL 行；同一份归档内重复的 GET（URL 与查询参数相同）
+// 只保留首次出现。配置了方法或路径筛选时，无法解析或未命中的行会
+// 被丢弃，确保它们不离开本机；未配置筛选时保留无法解析的行，避免
+// 改变旧配置下非 JSONL 归档的原样上传行为。
 func filterArchiveLines(data []byte, allowed map[string]bool, includePaths []string) []byte {
+	filterActive := allowed != nil || len(includePaths) > 0
+	seenGET := make(map[string]struct{})
 	out := make([]byte, 0, len(data))
 	for len(data) > 0 {
 		line := data
@@ -769,6 +877,10 @@ func filterArchiveLines(data []byte, allowed map[string]bool, includePaths []str
 			URL    string `json:"url"`
 		}
 		if err := json.Unmarshal(line, &meta); err != nil {
+			if !filterActive {
+				out = append(out, line...)
+				out = append(out, '\n')
+			}
 			continue
 		}
 		if allowed != nil && !allowed[strings.ToUpper(strings.TrimSpace(meta.Method))] {
@@ -776,6 +888,18 @@ func filterArchiveLines(data []byte, allowed map[string]bool, includePaths []str
 		}
 		if len(includePaths) > 0 && !pathContainsAny(meta.Path, meta.URL, includePaths) {
 			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(meta.Method), http.MethodGet) {
+			key := strings.TrimSpace(meta.URL)
+			if key == "" {
+				key = strings.TrimSpace(meta.Path)
+			}
+			if key != "" {
+				if _, dup := seenGET[key]; dup {
+					continue
+				}
+				seenGET[key] = struct{}{}
+			}
 		}
 		out = append(out, line...)
 		out = append(out, '\n')

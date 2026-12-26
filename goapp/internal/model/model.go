@@ -254,6 +254,7 @@ const (
 	UploadTriggerInterval     = "interval"
 	UploadTriggerSize         = "size"
 	UploadTriggerIntervalSize = "interval+size"
+	UploadTriggerRetry        = "retry"
 )
 
 // 单个归档在一次上报中的处理状态。

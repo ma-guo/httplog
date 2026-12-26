@@ -562,6 +562,9 @@ function uploadTriggerText(rec) {
   if (trigger === 'size') {
     return { label: '大小触发', detail: sizeMB ? `达到 ${sizeMB} MB 阈值` : '达到文件大小阈值' };
   }
+  if (trigger === 'retry') {
+    return { label: '失败重试', detail: '上次上报失败后间隔 10 秒重试' };
+  }
   if (trigger === 'interval+size') {
     const bits = [];
     if (interval) bits.push(`每 ${interval} 分钟`);

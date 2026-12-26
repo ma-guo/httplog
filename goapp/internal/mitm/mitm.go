@@ -1197,6 +1197,15 @@ func (a *addon) Requestheaders(f *mp.Flow) {
 		// 没有任何 HTTP 内容可展示。
 		return
 	}
+	if raw := f.Request.Raw(); raw != nil && raw.ProtoMajor == 2 {
+		// go-mitmproxy 默认把下游 HTTP/2 连接的请求绑定到该连接
+		// 预连接出的单条上游 tlsConn；上游一旦断开（空闲回收、
+		// GOAWAY 或并发写失败），同一条连接上的后续请求无法
+		// 重新拨号，只会持续 502。改走共享 http.Transport 后由
+		// 标准连接池负责重建，并配合上游幂等重试，浏览器侧连接
+		// 不再被单条上游连接的寿命拖垮。
+		f.UseSeparateClient = true
+	}
 	cfg := a.owner.opts.Config()
 	rawURL := flowURL(f)
 	host := flowHost(f, rawURL)
